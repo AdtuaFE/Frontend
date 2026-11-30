@@ -228,7 +228,7 @@ export default function CampaignForm() {
             <Alert tone="error" title={editing ? "We couldn't save your changes" : "We couldn't create your campaign"}>
               {editing
                 ? failure.message ?? "Everything you entered is still here. Check your connection and select Save changes again."
-                : "Something went wrong on our side and nothing was saved. Your details are still here. Try again in a moment."}
+                : failure.message ?? "Something went wrong on our side and nothing was saved. Your details are still here. Try again in a moment."}
             </Alert>
           </div>
         )}

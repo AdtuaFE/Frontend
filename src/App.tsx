@@ -28,6 +28,7 @@ import PlayerPage from "./pages/PlayerPage";
 import Settings from "./pages/Settings";
 import PlanUpgrade from "./pages/PlanUpgrade";
 import PlanConfirmation from "./pages/PlanConfirmation";
+import Wallet from "./pages/Wallet";
 
 const queryClient = new QueryClient();
 
@@ -68,6 +69,7 @@ const App = () => (
               }
             />
             <Route path="/bookings" element={<ProtectedRoute><Bookings /></ProtectedRoute>} />
+            <Route path="/wallet" element={<ProtectedRoute requiredRole="advertiser"><Wallet /></ProtectedRoute>} />
             <Route path="/settings" element={<ProtectedRoute><Settings /></ProtectedRoute>} />
             <Route path="/settings/upgrade/:role" element={<ProtectedRoute><PlanUpgrade /></ProtectedRoute>} />
             <Route path="/settings/upgrade/:role/confirmation" element={<ProtectedRoute><PlanConfirmation /></ProtectedRoute>} />

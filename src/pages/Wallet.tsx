@@ -1,0 +1,147 @@
+import { useCallback, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { Eye, EyeOff, Plus } from "lucide-react";
+import { AppLayout } from "@/components/AppLayout";
+import type { Booking, Campaign } from "@/components/campaigns/campaignData";
+import { useBookingPlaces } from "@/components/campaigns/useBookingPlaces";
+import { api } from "@/lib/api";
+import { AddFundsDialog } from "@/components/wallet/AddFundsDialog";
+import { BalanceCard } from "@/components/wallet/BalanceCard";
+import { FundsByCampaign } from "@/components/wallet/FundsByCampaign";
+import { TransactionPanel } from "@/components/wallet/TransactionPanel";
+import { TransactionsTable, type TxDescription } from "@/components/wallet/TransactionsTable";
+import { Banner, IconButton, WalletButton } from "@/components/wallet/WalletBits";
+import { FirstVisit, WalletLoading } from "@/components/wallet/WalletStates";
+import {
+  fundsByCampaign, txKind, walletTotals, walletView, type Wallet as WalletRow, type WalletTx,
+} from "@/components/wallet/walletData";
+
+const NOT_FOUND = "Wallet not found";
+const HIDDEN = "••••••";
+
+export default function Wallet() {
+  const [hidden, setHidden] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [openTx, setOpenTx] = useState<WalletTx | null>(null);
+
+  // Same key as the booking and offer dialogs, so a top-up anywhere refreshes every balance.
+  const walletQ = useQuery<WalletRow>({
+    queryKey: ["wallet"],
+    queryFn: () => api.get<WalletRow>("/api/wallet"),
+    retry: false,
+  });
+  // The API creates a wallet on first top-up, so "not found" means the advertiser hasn't added money yet.
+  const walletMissing = walletQ.error?.message === NOT_FOUND;
+  const txQ = useQuery<WalletTx[]>({
+    queryKey: ["wallet-transactions"],
+    queryFn: () => api.get<WalletTx[]>("/api/wallet/transactions"),
+    enabled: walletQ.isSuccess,
+    retry: false,
+  });
+  const campaignsQ = useQuery<Campaign[]>({ queryKey: ["campaigns"], queryFn: () => api.get<Campaign[]>("/api/campaigns") });
+  const bookingsQ = useQuery<Booking[]>({ queryKey: ["bookings"], queryFn: () => api.get<Booking[]>("/api/bookings") });
+
+  const campaigns = useMemo(() => campaignsQ.data ?? [], [campaignsQ.data]);
+  // Only bookings for this advertiser's own campaigns count towards their wallet.
+  const bookings = useMemo(() => {
+    const mine = new Set(campaigns.map(c => c.id));
+    return (bookingsQ.data ?? []).filter(b => mine.has(b.campaign_id));
+  }, [bookingsQ.data, campaigns]);
+  const txs = useMemo(() => txQ.data ?? [], [txQ.data]);
+
+  const bookingById = useMemo(() => new Map(bookings.map(b => [b.id, b])), [bookings]);
+  const campaignById = useMemo(() => new Map(campaigns.map(c => [c.id, c])), [campaigns]);
+  const txBookings = useMemo(
+    () => [...new Set(txs.map(t => t.booking_id))].map(id => (id == null ? undefined : bookingById.get(id))).filter((b): b is Booking => !!b),
+    [txs, bookingById],
+  );
+  const { place } = useBookingPlaces(txBookings);
+
+  const bookingOf = useCallback((t: WalletTx) => (t.booking_id == null ? undefined : bookingById.get(t.booking_id)), [bookingById]);
+  const campaignOf = useCallback((t: WalletTx) => {
+    const b = bookingOf(t);
+    return b ? campaignById.get(b.campaign_id) : undefined;
+  }, [bookingOf, campaignById]);
+  const screenOf = useCallback((t: WalletTx) => {
+    const b = bookingOf(t);
+    if (!b) return undefined;
+    const p = place(b);
+    return [p.name, p.screen].filter(Boolean).join(", ");
+  }, [bookingOf, place]);
+  const describe = useCallback((t: WalletTx): TxDescription => {
+    if (txKind(t) === "deposit") return { title: "Added funds" };
+    const b = bookingOf(t);
+    // Holds aren't linked to a booking by the backend yet, so there's no screen to name.
+    if (!b) return { title: t.booking_id != null ? `Booking #${t.booking_id}` : "Booking request" };
+    return { title: screenOf(t) || `Booking #${b.id}`, sub: campaignById.get(b.campaign_id)?.name };
+  }, [bookingOf, screenOf, campaignById]);
+
+  const mask = useCallback((s: string) => (hidden ? HIDDEN : s), [hidden]);
+
+  const totals = walletTotals(walletQ.data ?? null, bookings);
+  const funds = useMemo(() => fundsByCampaign(campaigns, bookings), [campaigns, bookings]);
+  const loading = walletQ.isLoading || (walletQ.isSuccess && txQ.isLoading) || campaignsQ.isLoading || bookingsQ.isLoading;
+  const failed = (walletQ.isError && !walletMissing) || txQ.isError;
+  const view = walletView(walletMissing, totals, txs.length);
+
+  const firstVisit = !loading && !failed && view === "first-visit";
+
+  // One layout for every state, with the dialogs always in the same place: a first top-up turns the
+  // first-visit screen into the wallet page, and the Add funds dialog must survive that to show "Funds added".
+  return (
+    <AppLayout activeNav="wallet">
+      {firstVisit ? <FirstVisit onAdd={() => setAdding(true)} /> : (
+      <div className="mx-auto flex w-full max-w-[1164px] flex-col gap-6 pb-8">
+        <div className="flex flex-wrap items-center justify-between gap-4">
+          <h1 className="m-0 text-ds-heading-lg text-ds-text-primary">Wallet</h1>
+          <div className="flex items-center gap-2">
+            {!loading && !failed && (
+              <IconButton
+                icon={hidden ? EyeOff : Eye}
+                label={hidden ? "Show balances" : "Hide balances"}
+                aria-pressed={hidden}
+                onClick={() => setHidden(h => !h)}
+              />
+            )}
+            <WalletButton variant="primary" lead disabled={loading || failed} onClick={() => setAdding(true)}>
+              <Plus aria-hidden="true" />Add funds
+            </WalletButton>
+          </div>
+        </div>
+
+        {loading ? (
+          <WalletLoading />
+        ) : failed ? (
+          <Banner tone="critical" title="Couldn't load your wallet"
+            action={<WalletButton size="sm" onClick={() => { void walletQ.refetch(); void txQ.refetch(); }}>Try again</WalletButton>}>
+            {(walletQ.error ?? txQ.error)?.message ?? "Something went wrong."}
+          </Banner>
+        ) : (
+          <>
+            {view === "all-on-hold" && (
+              <Banner tone="warning" title="You can't send new booking requests"
+                action={<WalletButton size="sm" onClick={() => setAdding(true)}>Add funds</WalletButton>}>
+                Your available balance is $0.00. Ads you've already booked keep playing. Add funds to book screens for your next campaign.
+              </Banner>
+            )}
+            {view === "empty" && (
+              <Banner tone="warning" title="Your wallet is empty"
+                action={<WalletButton size="sm" onClick={() => setAdding(true)}>Add funds</WalletButton>}>
+                Add funds to book screens for your next campaign. You only pay when a broadcaster accepts.
+              </Banner>
+            )}
+            <BalanceCard totals={totals} mask={mask} />
+            <FundsByCampaign rows={funds} mask={mask} />
+            {view !== "empty" && (
+              <TransactionsTable txs={txs} campaigns={campaigns} bookings={bookings} describe={describe} campaignOf={campaignOf}
+                mask={mask} openId={openTx?.id ?? null} onOpen={setOpenTx} />
+            )}
+          </>
+        )}
+      </div>
+      )}
+      <TransactionPanel tx={openTx} describe={describe} campaignOf={campaignOf} screenOf={screenOf} mask={mask} onClose={() => setOpenTx(null)} />
+      <AddFundsDialog open={adding} onOpenChange={setAdding} available={walletMissing ? 0 : totals.available} />
+    </AppLayout>
+  );
+}

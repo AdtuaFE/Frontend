@@ -199,7 +199,7 @@ const AddSpace = () => {
           );
           for (const slot of screen.slots) {
             slotJobs.push(
-              api.post(`/api/spaces/${created.id}/screens/${createdScreen.id}/slots`, slot).then(() => true, () => false),
+              api.post(`/api/spaces/${created.id}/screens/${createdScreen.id}/slots/batch`, slot).then(() => true, () => false),
             );
           }
         } catch {

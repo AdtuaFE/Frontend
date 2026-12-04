@@ -87,6 +87,10 @@ type SlotCard = {
 
 const SHORT_DAYS = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 
+const toTimeInput = (t: string) => (t.startsWith("24:00") ? "00:00" : t.slice(0, 5));
+const toApiStartTime = (t: string) => `${t}:00`;
+const toApiEndTime = (t: string) => (t === "00:00" ? "24:00:00" : `${t}:00`);
+
 function groupSlotsByCard(screenSlots: Slot[]): SlotCard[] {
   const map = new Map<string, Slot[]>();
   for (const s of screenSlots) {
@@ -209,6 +213,8 @@ const SpaceDetail = () => {
     | null
   >(null);
   const [slotEditForm, setSlotEditForm] = useState({
+    start_time: "",
+    end_time: "",
     est_impressions_per_playback: "",
     daily_capacity_playbacks: "",
     total_price: "",
@@ -349,6 +355,8 @@ const SpaceDetail = () => {
   const handleSlotEdit = (slot: Slot) => {
     setEditingTarget({ type: "slot", slotId: slot.id });
     setSlotEditForm({
+      start_time: toTimeInput(slot.start_time),
+      end_time: toTimeInput(slot.end_time),
       est_impressions_per_playback: String(slot.est_impressions_per_playback),
       daily_capacity_playbacks: String(slot.daily_capacity_playbacks),
       total_price: String(slot.total_price),
@@ -358,6 +366,8 @@ const SpaceDetail = () => {
   const handleGroupEdit = (groupId: string, sample: Slot) => {
     setEditingTarget({ type: "group", groupId });
     setSlotEditForm({
+      start_time: toTimeInput(sample.start_time),
+      end_time: toTimeInput(sample.end_time),
       est_impressions_per_playback: String(sample.est_impressions_per_playback),
       daily_capacity_playbacks: String(sample.daily_capacity_playbacks),
       total_price: String(sample.total_price),
@@ -369,6 +379,8 @@ const SpaceDetail = () => {
     setSlotSaving(true);
     try {
       const payload = {
+        start_time: toApiStartTime(slotEditForm.start_time),
+        end_time: toApiEndTime(slotEditForm.end_time),
         est_impressions_per_playback: Number(slotEditForm.est_impressions_per_playback),
         daily_capacity_playbacks: Number(slotEditForm.daily_capacity_playbacks),
         total_price: Number(slotEditForm.total_price),
@@ -741,7 +753,23 @@ const SpaceDetail = () => {
                               </div>
 
                               {isEditingCard ? (
-                                <div className="mt-3 grid grid-cols-3 gap-3">
+                                <div className="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-3">
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">Start (UTC)</Label>
+                                    <Input type="time" step={1800}
+                                      value={slotEditForm.start_time}
+                                      onChange={e => setSlotEditForm(f => ({ ...f, start_time: e.target.value }))}
+                                      className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                    />
+                                  </div>
+                                  <div className="space-y-1">
+                                    <Label className="text-xs">End (UTC)</Label>
+                                    <Input type="time" step={1800}
+                                      value={slotEditForm.end_time}
+                                      onChange={e => setSlotEditForm(f => ({ ...f, end_time: e.target.value }))}
+                                      className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                    />
+                                  </div>
                                   <div className="space-y-1">
                                     <Label className="text-xs">Imp / play</Label>
                                     <Input type="number" min="1"
@@ -853,7 +881,19 @@ const SpaceDetail = () => {
                                         </span>
                                       </div>
                                       {isEditingDay ? (
-                                        <div className="mt-2 grid grid-cols-3 gap-2">
+                                        <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-2">
+                                          <Input type="time" step={1800}
+                                            value={slotEditForm.start_time}
+                                            onChange={e => setSlotEditForm(f => ({ ...f, start_time: e.target.value }))}
+                                            className="h-7 text-xs"
+                                            aria-label="Start time"
+                                          />
+                                          <Input type="time" step={1800}
+                                            value={slotEditForm.end_time}
+                                            onChange={e => setSlotEditForm(f => ({ ...f, end_time: e.target.value }))}
+                                            className="h-7 text-xs"
+                                            aria-label="End time"
+                                          />
                                           <Input type="number" min="1"
                                             value={slotEditForm.est_impressions_per_playback}
                                             onChange={e => setSlotEditForm(f => ({ ...f, est_impressions_per_playback: e.target.value }))}

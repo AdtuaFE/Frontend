@@ -19,6 +19,13 @@ describe("advertiserStatus", () => {
     expect(advertiserStatus(b("expired"))).toBe("expired");
   });
 
+  it("calls a cancelled booking Cancelled once it had been approved", () => {
+    expect(advertiserStatus(b("cancelled", { accepted_at: "2026-11-05T09:24:00Z" }))).toBe("cancelled");
+    // Older approved bookings have no accepted_at, but an advertiser cancel leaves released time slots.
+    expect(advertiserStatus(b("cancelled", { booking_slots: [{ status: "released" }, { status: "released" }] }))).toBe("cancelled");
+    expect(advertiserStatus(b("cancelled", { accepted_at: null, booking_slots: [{ status: "pending" }] }))).toBe("withdrawn");
+  });
+
   it("calls a booking with turned-down slots Not approved", () => {
     expect(advertiserStatus(b("pending", { needs_resolution: true }))).toBe("not_approved");
   });

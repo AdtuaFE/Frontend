@@ -1,17 +1,25 @@
 import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
-import { Clock, ImageIcon, Info, MapPin, Monitor, RectangleHorizontal, RectangleVertical, TriangleAlert, Upload } from "lucide-react";
+import {
+  CalendarX, CirclePause, CirclePlay, Clock, Ellipsis, ImageIcon, Info, MapPin, Monitor, RectangleHorizontal, RectangleVertical,
+  TriangleAlert, Upload,
+} from "lucide-react";
+import { toast } from "sonner";
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter,
   AlertDialogHeader, AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "@/components/ui/dropdown-menu";
 import { cn } from "@/lib/utils";
 import { spotsFor } from "@/lib/creative";
 import { fmtPrice, orientation, sizeInches } from "@/components/browse/browseData";
-import { Btn } from "@/components/browse/primitives";
-import { addDays, daysIn, daysLabel, fmtDay, fmtSpan, timeLabel } from "./bookingFlow";
-import { advertiserStatus, answerDeadline, isReturned } from "./bookingStatus";
+import { Btn, menuItemCn, popoverCn } from "@/components/browse/primitives";
+import { addDays, daysIn, daysLabel, fmtDay, fmtSpan, isoOf, timeLabel } from "./bookingFlow";
+import { advertiserStatus, answerDeadline, isReturned, type StatusTone } from "./bookingStatus";
 import { Banner, Crumbs, KeyValues, StatusPill, Timeline, TonePill, cardCn } from "./bookingUi";
+import { CancelBookingDialog } from "./CancelBookingDialog";
+import { PauseAdsDialog, ReleaseSlotDialog, type TimeSlotGroup } from "./SlotActionDialogs";
+import { PAUSABLE, RELEASABLE, RESUMABLE, joinNames, pauseSlot, runOnRows } from "./slotActions";
 import { screenTitle } from "./ScreenDetail";
 
 export type ViewBookingSlot = {
@@ -30,6 +38,8 @@ export type ViewBooking = {
   end_date: string;
   total_price: number | string | null;
   created_at: string;
+  /** Set when the broadcaster approved; starts the 6 hour free cancellation window. */
+  accepted_at?: string | null;
   needs_resolution?: boolean;
   booking_slots?: ViewBookingSlot[];
 };
@@ -46,14 +56,20 @@ type ViewSpace = {
   size_label?: string | null;
 };
 
-const SLOT_LOOK: Record<string, { label: string; tone: "warning" | "success" | "neutral" | "danger" }> = {
+const SLOT_LOOK: Record<string, { label: string; tone: StatusTone }> = {
   pending: { label: "Waiting", tone: "warning" },
   approved: { label: "Approved", tone: "success" },
   rejected: { label: "Not approved", tone: "warning" },
   dropped: { label: "Dropped", tone: "neutral" },
   rescheduled: { label: "Moved", tone: "neutral" },
   cancelled: { label: "Cancelled", tone: "neutral" },
+  held: { label: "Ads paused", tone: "neutral" },
+  released: { label: "Released", tone: "neutral" },
+  completed: { label: "Completed", tone: "neutral" },
 };
+
+/** Time slot states from pausing and releasing; a row in one of them always carries its badge. */
+const AFTER_APPROVAL = new Set(["held", "released", "completed"]);
 
 const fmtWhen = (iso: string) =>
   new Date(iso).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
@@ -64,7 +80,7 @@ const fmtWhen = (iso: string) =>
  */
 export function AdvertiserBookingView({
   booking, campaign, space, image, slots, screens, ad, onWithdraw, withdrawing, onDrop, onMove, slotBusy,
-  onUpload, uploading, uploadBlocked, adsSection, reviewsSection,
+  onUpload, uploading, uploadBlocked, adsSection, reviewsSection, onChanged, campaignPaused,
 }: {
   booking: ViewBooking;
   campaign: { id: number; name: string } | undefined;
@@ -83,9 +99,20 @@ export function AdvertiserBookingView({
   uploadBlocked?: string;
   adsSection: ReactNode;
   reviewsSection: ReactNode;
+  /** Refetch the booking and wallet after a cancel, pause, resume or release. */
+  onChanged: () => Promise<unknown>;
+  /** A paused campaign keeps its time slots paused: the backend refuses to resume one. */
+  campaignPaused?: boolean;
 }) {
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
+  const [cancelOpen, setCancelOpen] = useState(false);
+  // Keys of the time slot a dialog is open for, so it always reads the freshest rows.
+  const [pausing, setPausing] = useState<string | null>(null);
+  const [releasing, setReleasing] = useState<string | null>(null);
+  const [resuming, setResuming] = useState<string | null>(null);
   const status = advertiserStatus(booking);
+  // Scheduled and Playing are the approved states: the advertiser can cancel, pause or release.
+  const live = status === "scheduled" || status === "playing";
   const total = Number(booking.total_price) || 0;
   const bss = booking.booking_slots ?? [];
   const slotOf = (id: number) => slots.find(s => s.id === id);
@@ -113,9 +140,50 @@ export function AdvertiserBookingView({
     const first = g.rows[0];
     const plays = first.play_count ?? Math.round(first.daily_playbacks_allocated / spots);
     const statuses = [...new Set(g.rows.map(r => r.status))];
-    return { ...g, days: g.days.sort((a, b) => a - b), dayCount: days, amount, plays, statuses };
-  });
+    const sorted = g.days.sort((a, b) => a - b);
+    const group: TimeSlotGroup = {
+      label: g.label,
+      schedule: sorted.length ? `${daysLabel(sorted)}, ${timeLabel(g.start, g.end)}` : "",
+      days: sorted,
+      dayPrice: days ? amount / days : 0,
+      rows: g.rows,
+    };
+    const pausable = g.rows.some(r => PAUSABLE.has(r.status));
+    const resumable = g.rows.some(r => RESUMABLE.has(r.status));
+    return {
+      ...g, key: `${g.label}|${g.start}|${g.end}`, days: sorted, dayCount: days, amount, plays, statuses, group,
+      pausable, resumable, releasable: pausable || resumable, paused: resumable && !pausable,
+    };
+    // By time of day: the backend's row order changes after a pause or release, the table shouldn't.
+  }).sort((a, b) => a.start.localeCompare(b.start) || a.label.localeCompare(b.label));
   const mixed = new Set(bss.map(b => b.status)).size > 1 || status === "not_approved";
+
+  // While a booking is live, an approved time slot reads like the booking: Scheduled or Playing.
+  const slotLook = (s: string) =>
+    s === "approved" && live
+      ? (status === "playing" ? { label: "Playing", tone: "success" as const } : { label: "Scheduled", tone: "brand" as const })
+      : SLOT_LOOK[s] ?? { label: s, tone: "neutral" as const };
+
+  const liveRows = rows.filter(r => r.releasable);
+  const booked = bss.filter(b => RELEASABLE.has(b.status)).reduce((n, b) => n + Number(b.reserved_price || 0), 0);
+  const today = isoOf(new Date());
+  const pausingRow = rows.find(r => r.key === pausing && r.pausable);
+  const releasingRow = rows.find(r => r.key === releasing && r.releasable);
+
+  const resume = async (g: TimeSlotGroup) => {
+    const slotIds = g.rows.filter(r => RESUMABLE.has(r.status)).map(r => r.slot_id);
+    setResuming(g.label);
+    const { done, error, results } = await runOnRows(slotIds, id => pauseSlot(booking.id, id, "resume"));
+    await onChanged();
+    setResuming(null);
+    if (error) {
+      toast.error(done ? `Resumed ${done} of ${slotIds.length} days of ${g.label}. ${error}` : error);
+      return;
+    }
+    // A resume with nothing left to play closes the time slot and answers with the money moved.
+    const closed = results.some(r => r && typeof r === "object" && "advertiser_refund" in r);
+    toast.success(closed ? `${g.label} had no days left to play, so it's closed now` : `Ads resumed on ${g.label}`);
+  };
   const allDays = daysIn(booking.start_date.slice(0, 10), booking.end_date.slice(0, 10), [1, 2, 3, 4, 5, 6, 7]);
 
   const inch = space ? sizeInches(space as never) : null;
@@ -157,9 +225,30 @@ export function AdvertiserBookingView({
     banner = <Banner tone="info" icon={Info} title={`${name} said no to this request`} actions={similar}>{fmtPrice(total)} went back to your balance.</Banner>;
   } else if (status === "expired") {
     banner = <Banner tone="info" icon={Info} title={`${name} didn't answer in time`} actions={similar}>{fmtPrice(total)} went back to your balance.</Banner>;
+  } else if (live && campaignPaused && bss.some(b => b.status === "held")) {
+    // Pausing a campaign pauses its approved time slots, and they can't resume on their own.
+    banner = (
+      <Banner tone="info" icon={CirclePause} title={`${campaign?.name ?? "This campaign"} is paused`}
+        actions={campaign && (
+          <Link to={`/campaigns/${campaign.id}`} className="inline-flex h-8 items-center rounded-lg border border-[#d2d4d9] bg-white px-3 text-xs font-medium hover:bg-[#f8faff]">
+            Go to campaign
+          </Link>
+        )}>
+        Ads on this booking are paused with it, and the reserved time slots keep charging. Resume the campaign to play them again.
+      </Banner>
+    );
+  } else if (status === "cancelled") {
+    banner = (
+      <Banner tone="info" icon={Info} title="This booking was cancelled" actions={similar}>
+        Plays that already ran stay spent. The rest went back to your balance, less any cancellation fee.
+      </Banner>
+    );
   }
 
-  const moneyRows: [string, string][] = [["Booking total", fmtPrice(total)]];
+  // What was reserved across every time slot. The backend lowers total_price as time slots are
+  // released, so after a release or cancel it no longer matches the table's rows.
+  const requested = bss.reduce((n, b) => n + Number(b.reserved_price || 0), 0) || total;
+  const moneyRows: [string, string][] = [["Booking total", fmtPrice(status === "cancelled" ? requested : total)]];
   if (status === "waiting" || status === "not_approved") moneyRows.push(["On hold", fmtPrice(total)]);
   else if (status === "scheduled") moneyRows.push(["Paid when it plays", fmtPrice(total)]);
   else if (status === "playing") {
@@ -177,7 +266,9 @@ export function AdvertiserBookingView({
   if (status === "withdrawn") activity.push({ title: `Withdrawn, ${fmtPrice(total)} returned`, now: true });
   if (status === "declined") activity.push({ title: `Declined, ${fmtPrice(total)} returned`, now: true });
   if (status === "expired") activity.push({ title: `Expired, ${fmtPrice(total)} returned`, time: fmtDay(addDays(deadline, 1)), now: true });
-  activity.push({ title: `Request sent, ${fmtPrice(total)} on hold`, time: fmtWhen(booking.created_at) });
+  if (status === "cancelled") activity.push({ title: "Cancelled", now: true });
+  if (booking.accepted_at) activity.push({ title: `Approved by ${name}`, time: fmtWhen(booking.accepted_at) });
+  activity.push({ title: `Request sent, ${fmtPrice(requested)} on hold`, time: fmtWhen(booking.created_at) });
 
   return (
     <div className="flex min-w-0 flex-col gap-6 pb-14 pt-2 text-[#1a1d25]">
@@ -186,9 +277,12 @@ export function AdvertiserBookingView({
         ...(campaign ? [{ label: campaign.name, to: `/campaigns/${campaign.id}` }] : []),
         { label: title },
       ]} />
-      <div className="flex flex-wrap items-center gap-3">
-        <h1 className="m-0 text-2xl font-semibold leading-8 tracking-[-0.01em]">{title}</h1>
-        <StatusPill status={status} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="m-0 text-2xl font-semibold leading-8 tracking-[-0.01em]">{title}</h1>
+          <StatusPill status={status} />
+        </div>
+        {live && <Btn variant="dangerSecondary" onClick={() => setCancelOpen(true)}>Cancel booking</Btn>}
       </div>
       {banner}
 
@@ -215,7 +309,7 @@ export function AdvertiserBookingView({
                       </span>
                     )}
                   </div>
-                  {!isReturned(status) && status !== "completed" && (
+                  {!isReturned(status) && status !== "completed" && status !== "cancelled" && (
                     <Btn size="sm" className="pl-2" disabled={uploading || !!uploadBlocked} title={uploadBlocked} onClick={onUpload}>
                       <Upload aria-hidden />{uploading ? "Uploading…" : ad ? "Change ad" : "Add ad"}
                     </Btn>
@@ -233,6 +327,7 @@ export function AdvertiserBookingView({
                     <th className="whitespace-nowrap border-b border-[#e3e5ea] px-4 py-3 text-right font-medium">Price a day</th>
                     <th className="whitespace-nowrap border-b border-[#e3e5ea] px-4 py-3 text-right font-medium">Days</th>
                     <th className="whitespace-nowrap border-b border-[#e3e5ea] px-4 py-3 text-right font-medium">Amount</th>
+                    {live && <th aria-label="Actions" className="w-14 border-b border-[#e3e5ea]" />}
                   </tr>
                 </thead>
                 <tbody>
@@ -240,10 +335,16 @@ export function AdvertiserBookingView({
                     <tr key={r.label + r.start} className="border-b border-[#f1f2f7]">
                       <td className="p-4">
                         <b className="block font-medium text-[#1a1d25]">{r.label}</b>
-                        {r.days.length > 0 && <span className="mt-1 block text-xs leading-4 text-[#656972]">{daysLabel(r.days)}, {timeLabel(r.start, r.end)}</span>}
-                        {mixed && (
+                        {r.paused
+                          ? <span className="mt-1 block text-xs leading-4 text-[#656972]">Still paying {fmtPrice(r.group.dayPrice)} a day</span>
+                          : r.days.length > 0 && <span className="mt-1 block text-xs leading-4 text-[#656972]">{daysLabel(r.days)}, {timeLabel(r.start, r.end)}</span>}
+                        {(mixed || r.statuses.some(s => AFTER_APPROVAL.has(s))) && (
                           <span className="mt-2 flex flex-wrap items-center gap-2">
-                            {r.statuses.map(s => <TonePill key={s} tone={SLOT_LOOK[s]?.tone ?? "neutral"}>{SLOT_LOOK[s]?.label ?? s}</TonePill>)}
+                            {r.statuses.map(s => (
+                              <TonePill key={s} tone={slotLook(s).tone}>
+                                {s === "held" && <CirclePause aria-hidden className="mr-1 h-3 w-3" />}{slotLook(s).label}
+                              </TonePill>
+                            ))}
                             {status === "not_approved" && r.statuses.includes("rejected") && rejected.length > 1 && (
                               <>
                                 <Btn size="sm" variant="link" disabled={slotBusy} onClick={() => onMove(r.rows.find(x => x.status === "rejected")!.slot_id)}>Move</Btn>
@@ -256,15 +357,54 @@ export function AdvertiserBookingView({
                       <td className="p-4 text-right tabular-nums">{r.plays}</td>
                       <td className="p-4 text-right tabular-nums">{r.dayCount ? fmtPrice(r.amount / r.dayCount) : "—"}</td>
                       <td className="p-4 text-right tabular-nums">{r.dayCount || "—"}</td>
-                      <td className={cn("p-4 text-right font-medium tabular-nums text-[#1a1d25]", r.statuses.every(s => s === "dropped" || s === "cancelled" || s === "rescheduled") && "font-normal text-[#656972] line-through")}>
+                      <td className={cn("p-4 text-right font-medium tabular-nums text-[#1a1d25]", r.statuses.every(s => s === "dropped" || s === "cancelled" || s === "rescheduled" || s === "released") && "font-normal text-[#656972] line-through")}>
                         {fmtPrice(r.amount)}
                       </td>
+                      {live && (
+                        <td className="py-3 pl-0 pr-4 text-right">
+                          <span className="flex items-center justify-end gap-2">
+                            {r.paused && (
+                              <Btn size="sm" disabled={resuming !== null || campaignPaused} onClick={() => resume(r.group)}
+                                title={campaignPaused ? "Resume the campaign to play this time slot again" : undefined}>
+                                {resuming === r.label ? "Resuming…" : "Resume ads"}
+                              </Btn>
+                            )}
+                            {r.releasable && (
+                              // Not modal: a modal menu keeps the page inert while the dialog it opens mounts.
+                              <DropdownMenu modal={false}>
+                                <DropdownMenuTrigger asChild>
+                                  <button type="button" aria-label={`${r.label} time slot actions`} disabled={resuming !== null}
+                                    className="grid h-8 w-8 place-items-center rounded-lg text-[#4a4d56] hover:bg-[#f8faff] disabled:text-[#8f929d] data-[state=open]:bg-[#f1f2f7]">
+                                    <Ellipsis aria-hidden className="h-4 w-4" />
+                                  </button>
+                                </DropdownMenuTrigger>
+                                <DropdownMenuContent align="end" className={cn(popoverCn, "min-w-[180px] p-2")}>
+                                  {r.pausable && (
+                                    <DropdownMenuItem className={cn(menuItemCn, "cursor-pointer focus:bg-[#f8faff]")} onSelect={() => setPausing(r.key)}>
+                                      <CirclePause aria-hidden />Pause ads
+                                    </DropdownMenuItem>
+                                  )}
+                                  {r.resumable && r.pausable && (
+                                    <DropdownMenuItem className={cn(menuItemCn, "cursor-pointer focus:bg-[#f8faff]")} disabled={campaignPaused} onSelect={() => resume(r.group)}>
+                                      <CirclePlay aria-hidden />Resume ads
+                                    </DropdownMenuItem>
+                                  )}
+                                  <DropdownMenuItem className={cn(menuItemCn, "cursor-pointer focus:bg-[#f8faff]")} onSelect={() => setReleasing(r.key)}>
+                                    <CalendarX aria-hidden />Release slot
+                                  </DropdownMenuItem>
+                                </DropdownMenuContent>
+                              </DropdownMenu>
+                            )}
+                          </span>
+                        </td>
+                      )}
                     </tr>
                   ))}
                   <tr className="bg-[#f8faff] text-sm font-medium text-[#1a1d25]">
                     <td className="border-t border-[#e3e5ea] p-4">Total for {allDays} day{allDays === 1 ? "" : "s"}</td>
                     <td className="border-t border-[#e3e5ea]" /><td className="border-t border-[#e3e5ea]" /><td className="border-t border-[#e3e5ea]" />
-                    <td className="border-t border-[#e3e5ea] p-4 text-right tabular-nums">{fmtPrice(total)}</td>
+                    <td className="border-t border-[#e3e5ea] p-4 text-right tabular-nums">{fmtPrice(bss.some(b => b.status === "released") ? requested : total)}</td>
+                    {live && <td className="border-t border-[#e3e5ea]" />}
                   </tr>
                 </tbody>
               </table>
@@ -325,6 +465,22 @@ export function AdvertiserBookingView({
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+
+      {live && (
+        <CancelBookingDialog open={cancelOpen} onOpenChange={setCancelOpen} bookingId={booking.id} screenTitle={title} name={name}
+          slotNames={joinNames(liveRows.map(r => r.label))} startDate={booking.start_date} endDate={booking.end_date}
+          acceptedAt={booking.accepted_at} booked={booked} partlyReleased={bss.some(b => b.status === "released")} onDone={onChanged} />
+      )}
+      {pausingRow && (
+        <PauseAdsDialog open onOpenChange={o => { if (!o) setPausing(null); }} bookingId={booking.id} screenTitle={title}
+          group={pausingRow.group} endDate={booking.end_date} onDone={onChanged} />
+      )}
+      {releasingRow && (
+        <ReleaseSlotDialog open onOpenChange={o => { if (!o) setReleasing(null); }} bookingId={booking.id} screenTitle={title}
+          group={releasingRow.group} startDate={booking.start_date} endDate={booking.end_date}
+          others={liveRows.filter(r => r.key !== releasingRow.key).map(r => r.label)}
+          started={today >= booking.start_date.slice(0, 10)} onDone={onChanged} />
+      )}
     </div>
   );
 }

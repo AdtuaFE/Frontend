@@ -105,6 +105,11 @@ export function blocksFor(plan: BillingPlan, screens: number): number {
   return plan.block_price_cents > 0 && extra > 0 ? Math.ceil(extra / plan.block_size) : 0;
 }
 
+/** Running screen allowance for a given plan and paid extra blocks; same rule as the backend. */
+export function allowanceFromSubscription(plan: Pick<BillingPlan, "included_screens" | "block_size">, paidBlocks: number): number {
+  return plan.included_screens + Math.max(0, paidBlocks) * plan.block_size;
+}
+
 /** What subscribing costs today for a broadcaster who already has `screens` screens. */
 export function subscribeTotal(plan: BillingPlan, screens: number) {
   const blocks = blocksFor(plan, screens);
@@ -119,6 +124,6 @@ export const KIND_LABEL: Record<string, string> = {
   subscription_create_blocks: "Extra screens, first month",
   renewal_base: "Premium, next month",
   renewal_blocks: "Extra screens, next month",
-  block_proration: "10 more screens",
+  block_proration: "Extra screens",
   blocks_retry: "Extra screens, this month",
 };

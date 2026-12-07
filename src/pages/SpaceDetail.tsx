@@ -21,7 +21,7 @@ import { EditSpaceModal } from "@/components/EditSpaceModal";
 import { CreateBookingModal, type SpaceInfo } from "@/components/CreateBookingModal";
 import { ScreenPairingCode } from "@/components/ScreenPairingCode";
 import { BuyScreensButton } from "@/components/BuyScreensButton";
-import { useBilling } from "@/lib/billing";
+import { BILLING_KEY, useBilling } from "@/lib/billing";
 import {
   SCREEN_ALLOWANCE_KEY, isVisibleScreen, limitMessage, screenStatus, screensLeft, useScreenAllowance,
   type BroadcasterScreen,
@@ -205,8 +205,17 @@ const SpaceDetail = () => {
     enabled: !!id && !!space,
   });
 
+  // The owner's view of screens includes ones that are off (over the plan's limit, inactive,
+  // or space deactivated), which the public list above leaves out.
+  const { data: screenAllowance } = useScreenAllowance(isOwner);
+  const { data: billing } = useBilling(isOwner);
+  const ownedScreens = (screenAllowance?.screens ?? [])
+    .filter(s => s.space_id === Number(id) && isVisibleScreen(s));
+  const visibleScreens = isOwner && screenAllowance ? ownedScreens : screens;
+  const screensLeftOnPlan = screenAllowance ? screensLeft(screenAllowance) : 0;
+
   const slotQueries = useQueries({
-    queries: screens.map(screen => ({
+    queries: visibleScreens.map(screen => ({
       queryKey: ["screen-slots", Number(id), screen.id],
       queryFn: () => api.get<Slot[]>(`/api/spaces/${id}/screens/${screen.id}/slots`),
       enabled: !!id && !!space,
@@ -223,14 +232,6 @@ const SpaceDetail = () => {
     })),
   });
   const usageSlots: UsageSlot[] = usageQueries.flatMap(q => q.data?.slots ?? []);
-
-  // The owner's view of screens includes ones that are off (over the plan's limit, or the space
-  // is deactivated), which the public list above leaves out.
-  const { data: screenAllowance } = useScreenAllowance(isOwner);
-  const { data: billing } = useBilling(isOwner);
-  const ownedScreens = (screenAllowance?.screens ?? [])
-    .filter(s => s.space_id === Number(id) && isVisibleScreen(s));
-  const screensLeftOnPlan = screenAllowance ? screensLeft(screenAllowance) : 0;
 
   const { data: devices = [] } = useQuery<Device[]>({
     queryKey: ["space-devices", Number(id)],
@@ -346,6 +347,7 @@ const SpaceDetail = () => {
     queryClient.invalidateQueries({ queryKey: ["space-screens", Number(id)] }),
     queryClient.invalidateQueries({ queryKey: SCREEN_ALLOWANCE_KEY }),
     queryClient.invalidateQueries({ queryKey: ["space-devices", Number(id)] }),
+    queryClient.invalidateQueries({ queryKey: BILLING_KEY }),
   ]);
 
   const handleDeleteScreen = async () => {
@@ -681,13 +683,13 @@ const SpaceDetail = () => {
         {slots.length > 0 && (
           <div className="space-y-4">
             <h2 className="text-lg font-semibold">Time slots</h2>
-            {screens.map(screen => {
+            {visibleScreens.map(screen => {
               const screenSlots = slots.filter(s => s.screen_id === screen.id);
               if (screenSlots.length === 0) return null;
               const days = [1, 2, 3, 4, 5, 6, 7].filter(d => screenSlots.some(s => s.day_of_week === d));
               return (
                 <div key={screen.id} className="space-y-3">
-                  {screens.length > 1 && (
+                  {visibleScreens.length > 1 && (
                     <h3 className="text-sm font-semibold text-muted-foreground">{screen.label}</h3>
                   )}
                   {days.map(day => (
@@ -940,11 +942,11 @@ const SpaceDetail = () => {
                 Generate a code for the screen you're setting up, then open {window.location.origin}/player on
                 the device and enter it there.
               </p>
-              {screens.length === 0 ? (
+              {visibleScreens.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Add a screen to this space before pairing a device.</p>
               ) : (
                 <div className="space-y-3">
-                  {screens.map(screen => (
+                  {visibleScreens.map(screen => (
                     <ScreenPairingCode key={screen.id} spaceId={Number(id)} screen={screen} />
                   ))}
                 </div>
@@ -973,9 +975,9 @@ const SpaceDetail = () => {
                           }`}>
                             {device.online ? "online" : "offline"}
                           </span>
-                          {screens.length > 1 && (
+                          {visibleScreens.length > 1 && (
                             <span className="text-xs text-muted-foreground">
-                              {screens.find(screen => screen.id === device.screen_id)?.label}
+                              {visibleScreens.find(screen => screen.id === device.screen_id)?.label}
                             </span>
                           )}
                         </div>

@@ -7,12 +7,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { CampaignButton } from "@/components/campaigns/CampaignBits";
 import { api } from "@/lib/api";
-import { money, refreshAfterPayment, type Billing } from "@/lib/billing";
+import {
+  BILLING_KEY, allowanceFromSubscription, money, refreshAfterPayment, useBillingPlans, type Billing,
+} from "@/lib/billing";
 import { formatDate } from "@/lib/dates";
 
 /**
- * Buys 10 more screens on Premium, only after the broadcaster confirms the price. Adding a
- * screen never charges by itself; this is the one way to raise the limit mid-month.
+ * Buys an extra block of screens on Premium, only after the broadcaster confirms the price.
+ * Adding a screen never charges by itself; this is the one way to raise the limit mid-month.
  */
 export function BuyScreensButton({ purchase, onBought, size = "md" }: {
   purchase: NonNullable<Billing["block_purchase"]>;
@@ -20,18 +22,27 @@ export function BuyScreensButton({ purchase, onBought, size = "md" }: {
   size?: "sm" | "md";
 }) {
   const queryClient = useQueryClient();
+  const { data: plans } = useBillingPlans();
   const [open, setOpen] = useState(false);
   const [paying, setPaying] = useState(false);
 
   const pay = async () => {
+    if (paying) return;
     setPaying(true);
     try {
-      await api.post("/api/billing/blocks");
+      const sub = await api.post<NonNullable<Billing["subscription"]>>("/api/billing/blocks");
       await refreshAfterPayment(queryClient);
-      toast.success(`You can now run up to ${purchase.allowance_after} screens`);
+      const fresh = queryClient.getQueryData<Billing>(BILLING_KEY);
+      const nextAllowance =
+        fresh?.allowance ??
+        (plans?.premium
+          ? allowanceFromSubscription(plans.premium, sub.paid_blocks)
+          : purchase.allowance_after);
+      toast.success(`You can now run up to ${nextAllowance} screens`);
       setOpen(false);
       onBought?.();
     } catch (err) {
+      void refreshAfterPayment(queryClient);
       toast.error("Payment didn't go through", { description: err instanceof Error ? err.message : undefined });
     } finally {
       setPaying(false);

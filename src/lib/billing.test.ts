@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { blocksFor, money, subscribeTotal, type BillingPlan } from "./billing";
+import { allowanceFromSubscription, blocksFor, money, subscribeTotal, type BillingPlan } from "./billing";
 
 const premium: BillingPlan = {
   code: "premium",
@@ -30,5 +30,12 @@ describe("money", () => {
   it("formats cents as dollars", () => {
     expect(money(5500)).toBe("$55.00");
     expect(money(250)).toBe("$2.50");
+  });
+});
+
+describe("allowanceFromSubscription", () => {
+  it("adds included screens and paid blocks", () => {
+    expect(allowanceFromSubscription(premium, 0)).toBe(10);
+    expect(allowanceFromSubscription(premium, 2)).toBe(30);
   });
 });

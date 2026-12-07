@@ -12,7 +12,8 @@ import { CampaignButton } from "@/components/campaigns/CampaignBits";
 import { BuyScreensButton } from "@/components/BuyScreensButton";
 import { api } from "@/lib/api";
 import {
-  KIND_LABEL, TEST_CARD_HINT, money, refreshAfterPayment, useBilling, useBillingPlans, useInvoices, type Billing,
+  KIND_LABEL, TEST_CARD_HINT, money, refreshAfterPayment, useBilling, useBillingPlans, useInvoices,
+  type Billing, type BillingPlan,
 } from "@/lib/billing";
 import { formatDate } from "@/lib/dates";
 import { Pill, Section } from "./SettingsBits";
@@ -68,7 +69,12 @@ function ConfirmPay({ label, title, body, confirmLabel, onPay, variant = "primar
           <AlertDialogFooter>
             <AlertDialogCancel disabled={busy}>Not now</AlertDialogCancel>
             <AlertDialogAction disabled={busy}
-              onClick={async e => { e.preventDefault(); setBusy(true); try { await onPay(); setOpen(false); } finally { setBusy(false); } }}>
+              onClick={async e => {
+                e.preventDefault();
+                if (busy) return;
+                setBusy(true);
+                try { await onPay(); setOpen(false); } finally { setBusy(false); }
+              }}>
               {busy ? "Working…" : confirmLabel}
             </AlertDialogAction>
           </AlertDialogFooter>
@@ -78,10 +84,11 @@ function ConfirmPay({ label, title, body, confirmLabel, onPay, variant = "primar
   );
 }
 
-function RenewalBlock({ billing }: { billing: Billing }) {
+function RenewalBlock({ billing, premium }: { billing: Billing; premium: BillingPlan }) {
   const queryClient = useQueryClient();
   const sub = billing.subscription!;
   const renewal = billing.renewal!;
+  const [cancelling, setCancelling] = useState(false);
 
   const approve = async () => {
     try {
@@ -89,32 +96,43 @@ function RenewalBlock({ billing }: { billing: Billing }) {
       await refreshAfterPayment(queryClient);
       if (result.blocks_paid) toast.success("Next month is paid");
       else toast.warning("Premium is renewed, but the extra screens payment didn't go through", {
-        description: "Next month will run 10 screens until you pay for the extra ones.",
+        description: `Next month will run ${premium.included_screens} screens until you pay for the extra ones.`,
       });
     } catch (err) {
+      // Refresh in case the charge succeeded before a timeout/network error.
+      void refreshAfterPayment(queryClient);
       toast.error("Payment didn't go through", { description: err instanceof Error ? err.message : undefined });
     }
   };
 
   const setCancel = async (cancel: boolean) => {
+    if (cancelling) return;
+    setCancelling(true);
     try {
       await api.post("/api/billing/subscription/cancel", { cancel });
       await refreshAfterPayment(queryClient);
       toast.success(cancel ? "You won't be asked to renew" : "Renewal is back on");
     } catch (err) {
+      void refreshAfterPayment(queryClient);
       toast.error("Couldn't update your plan", { description: err instanceof Error ? err.message : undefined });
+    } finally {
+      setCancelling(false);
     }
   };
 
   const breakdown = renewal.blocks_cents > 0
-    ? `${money(renewal.base_cents)} for Premium + ${money(renewal.blocks_cents)} for ${renewal.blocks * 10} extra screens`
+    ? `${money(renewal.base_cents)} for Premium + ${money(renewal.blocks_cents)} for ${renewal.blocks * premium.block_size} extra screens`
     : null;
 
   if (sub.cancel_at_period_end) {
     return (
       <Notice tone="warn">
         <p>You chose not to renew. Premium ends on <strong>{dateTime(renewal.due_by)}</strong>. After that only your default screen keeps running.</p>
-        <div><CampaignButton size="md" onClick={() => setCancel(false)}>Renew after all</CampaignButton></div>
+        <div>
+          <CampaignButton size="md" disabled={cancelling} onClick={() => setCancel(false)}>
+            {cancelling ? "Saving…" : "Renew after all"}
+          </CampaignButton>
+        </div>
       </Notice>
     );
   }
@@ -130,10 +148,10 @@ function RenewalBlock({ billing }: { billing: Billing }) {
   if (sub.next_period_paid && sub.next_blocks_unpaid) {
     return (
       <Notice tone="warn">
-        <p>Premium is renewed, but the payment for your extra screens next month didn't go through. Without it, next month runs 10 screens and the rest turn off.</p>
+        <p>Premium is renewed, but the payment for your extra screens next month didn't go through. Without it, next month runs {premium.included_screens} screens and the rest turn off.</p>
         <ConfirmPay label={`Pay ${money(renewal.total_cents)} for extra screens`} title="Pay for next month's extra screens?"
           confirmLabel={`Pay ${money(renewal.total_cents)}`} onPay={approve}
-          body={<p>You'll be charged <strong>{money(renewal.total_cents)}</strong> now for {renewal.blocks * 10} extra screens next month.</p>} />
+          body={<p>You'll be charged <strong>{money(renewal.total_cents)}</strong> now for {renewal.blocks * premium.block_size} extra screens next month.</p>} />
       </Notice>
     );
   }
@@ -155,8 +173,9 @@ function RenewalBlock({ billing }: { billing: Billing }) {
             <p>You'll be charged <strong>{money(renewal.total_cents)}</strong> now{breakdown ? ` (${breakdown})` : ""}.</p>
             <p>Next month runs from {dateTime(renewal.next_period_start)} to {dateTime(renewal.next_period_end)}, with up to {renewal.allowance_next_period} screens.</p>
           </>} />
-        <button type="button" onClick={() => setCancel(true)} className="text-[13px] font-medium text-[#656972] hover:underline">
-          Don't renew
+        <button type="button" disabled={cancelling} onClick={() => setCancel(true)}
+          className="text-[13px] font-medium text-[#656972] hover:underline disabled:opacity-50">
+          {cancelling ? "Saving…" : "Don't renew"}
         </button>
       </div>
     </Notice>
@@ -216,6 +235,7 @@ export function BroadcasterBilling({ title }: { title: string }) {
       await refreshAfterPayment(queryClient);
       toast.success("Extra screens are paid and back on");
     } catch (err) {
+      void refreshAfterPayment(queryClient);
       toast.error("Payment didn't go through", { description: err instanceof Error ? err.message : undefined });
     }
   };
@@ -223,7 +243,7 @@ export function BroadcasterBilling({ title }: { title: string }) {
   return (
     <>
       <Section title={title}
-        description={sub ? "You renew each month yourself. Nothing is charged automatically." : "You're on Free, with 1 running screen."}>
+        description={sub ? "You renew each month yourself. Nothing is charged automatically." : `You're on Free, with ${plans.freemium.included_screens} running screen${plans.freemium.included_screens === 1 ? "" : "s"}.`}>
         {!sub ? (
           <>
             <Stats items={[
@@ -254,7 +274,7 @@ export function BroadcasterBilling({ title }: { title: string }) {
                   body={<p>You'll be charged for the extra screens you have, for the rest of this month. Screens your plan turned off come back on.</p>} />
               </Notice>
             )}
-            <RenewalBlock billing={billing} />
+            <RenewalBlock billing={billing} premium={premium} />
             {billing.block_purchase?.can_purchase && (
               <div className="flex flex-col gap-2">
                 <p className="text-sm text-[#4a4d56]">Need more than {billing.allowance} screens?</p>

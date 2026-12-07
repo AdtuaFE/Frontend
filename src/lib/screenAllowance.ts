@@ -4,7 +4,7 @@ import { api } from "@/lib/api";
 // Mirrors GET /api/broadcaster/screens (backend ticket 7): every screen the broadcaster has,
 // across all their spaces, plus how many may run at once and which one is the default.
 
-export type DeactivatedReason = "broadcaster" | "allowance" | "space";
+export type DeactivatedReason = "broadcaster" | "allowance" | "space" | "inactive";
 
 export type BroadcasterScreen = {
   id: number;
@@ -39,9 +39,9 @@ export function screensLeft(summary: Pick<ScreenAllowance, "allowance" | "active
   return Math.max(0, summary.allowance - summary.active_count);
 }
 
-/** All screens in the broadcaster's spaces are visible. */
-export function isVisibleScreen(_screen: BroadcasterScreen): boolean {
-  return true;
+/** Soft-deleted ('broadcaster') screens are hidden; inactive, allowance, and space-paused screens remain visible. */
+export function isVisibleScreen(screen: BroadcasterScreen): boolean {
+  return screen.is_active || screen.deactivated_reason !== "broadcaster";
 }
 
 export type ScreenStatus = { label: string; tone: "default" | "running" | "off"; hint?: string };

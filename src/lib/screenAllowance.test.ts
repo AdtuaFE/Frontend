@@ -24,10 +24,12 @@ describe("screensLeft", () => {
 });
 
 describe("isVisibleScreen", () => {
-  it("shows all screens", () => {
-    expect(isVisibleScreen(screen({ is_active: false, deactivated_reason: "broadcaster" }))).toBe(true);
+  it("shows active, inactive, allowance, and space-paused screens, but hides soft-deleted screens", () => {
+    expect(isVisibleScreen(screen({ is_active: true, deactivated_reason: null }))).toBe(true);
+    expect(isVisibleScreen(screen({ is_active: false, deactivated_reason: "inactive" }))).toBe(true);
     expect(isVisibleScreen(screen({ is_active: false, deactivated_reason: "allowance" }))).toBe(true);
     expect(isVisibleScreen(screen({ is_active: false, deactivated_reason: "space" }))).toBe(true);
+    expect(isVisibleScreen(screen({ is_active: false, deactivated_reason: "broadcaster" }))).toBe(false);
   });
 });
 
@@ -43,7 +45,7 @@ describe("screenStatus", () => {
   it("explains why a screen is off or inactive", () => {
     expect(screenStatus(screen({ is_active: false, deactivated_reason: "allowance" })).hint).toMatch(/limit/);
     expect(screenStatus(screen({ is_active: false, deactivated_reason: "space" })).hint).toMatch(/space/);
-    expect(screenStatus(screen({ is_active: false, deactivated_reason: "broadcaster" })).hint).toMatch(/Inactive/);
+    expect(screenStatus(screen({ is_active: false, deactivated_reason: "inactive" })).hint).toMatch(/Inactive/);
   });
 });
 

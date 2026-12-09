@@ -18,6 +18,12 @@ type Props = {
   nextLabel?: string;
   /** The plan's screen limit and how many more can be added; absent while loading. */
   allowance?: { allowance: number; left: number };
+  /**
+   * Shows that new screens start inactive (the backend creates every screen inactive, whatever
+   * the plan's room), plus the plan limit when the screens wouldn't all fit. Off when the page
+   * shows its own notice.
+   */
+  inactiveNotice?: boolean;
   errors: Record<string, string>;
   onChange: (screens: ScreenDraft[]) => void;
   onBack: () => void;
@@ -25,7 +31,7 @@ type Props = {
 };
 
 export function StepScreens({
-  screens, allowMultiple = true, nextLabel, allowance, errors, onChange, onBack, onNext,
+  screens, allowMultiple = true, nextLabel, allowance, inactiveNotice = false, errors, onChange, onBack, onNext,
 }: Props) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const overLimit = !!allowance && screens.length > allowance.left;
@@ -43,13 +49,20 @@ export function StepScreens({
 
   return (
     <div className="flex w-full flex-col gap-8">
-      {allowance && overLimit && (
+      {inactiveNotice && (
         <div className="flex w-full items-start gap-3 rounded-[16px] border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
           <Info className="mt-0.5 size-4 shrink-0" />
           <p>
-            {limitMessage(allowance.allowance)}{" "}
-            All screens you create will be saved. Screens beyond your plan's active limit will start as inactive until you activate them.{" "}
-            <Link to="/settings?tab=plans" className="font-semibold underline">See plans</Link>
+            New screens start as <strong>inactive</strong>. Activate them from the space page to put them on air.
+            {allowance && overLimit && (
+              <>
+                {" "}{limitMessage(allowance.allowance)}{" "}
+                {allowance.left === 0
+                  ? "You're using all of them right now, so you'll need to deactivate another screen or upgrade before activating these."
+                  : `You have room to run ${allowance.left} more, so deactivate another screen or upgrade to run the rest.`}{" "}
+                <Link to="/settings?tab=plans" className="font-semibold underline">See plans</Link>
+              </>
+            )}
           </p>
         </div>
       )}

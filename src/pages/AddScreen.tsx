@@ -123,7 +123,10 @@ const AddScreen = () => {
         duration: 10_000,
       });
     } else {
-      toast.success(`${request.label} added`);
+      toast.success(`${request.label} added as inactive`, {
+        description: "Activate it on the space page to put it on air.",
+        duration: 10_000,
+      });
     }
     navigate(`/spaces/${spaceId}`);
   };
@@ -166,15 +169,19 @@ const AddScreen = () => {
           </div>
         ) : (
           <div className="flex flex-col gap-8 px-0 lg:px-[212px]">
-            {allowance && left === 0 && (
-              <div className="flex items-start gap-3 rounded-[16px] border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
-                <p>
-                  {limitMessage(allowance.allowance)} You are currently using all your running screen slots.
-                  This screen will be created as <strong>inactive</strong>. You can activate it from the space
-                  page later by deactivating another screen or upgrading your plan.
-                </p>
-              </div>
-            )}
+            {/* The backend creates every screen inactive, whatever the plan's room. */}
+            <div className="flex items-start gap-3 rounded-[16px] border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+              <p>
+                This screen will be created as <strong>inactive</strong>. Activate it from the space page to put
+                it on air.
+                {allowance && left === 0 && (
+                  <>
+                    {" "}{limitMessage(allowance.allowance)} You're using all of them right now, so you'll need to
+                    deactivate another screen or upgrade your plan before activating this one.
+                  </>
+                )}
+              </p>
+            </div>
             <Steps<AddScreenStep> steps={ADD_SCREEN_STEPS} current={step} furthest={furthest} onStepClick={goTo} />
 
             {step === "screen" && (

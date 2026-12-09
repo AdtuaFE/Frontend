@@ -5,7 +5,7 @@ import { ChevronRight } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
-import { getPlanState, isPaid as isPaidTier } from "@/lib/plans";
+import { useBilling } from "@/lib/billing";
 import { SCREEN_ALLOWANCE_KEY, screensLeft, useScreenAllowance } from "@/lib/screenAllowance";
 import { AppLayout } from "@/components/AppLayout";
 import { loadWizardData } from "@/pages/Onboarding";
@@ -43,7 +43,9 @@ const AddSpace = () => {
   const filesRef = useRef<Map<string, File>>(new Map());
   const previewUrlsRef = useRef<Set<string>>(new Set());
 
-  const broadcasterPaid = user ? isPaidTier(getPlanState(user.id, "broadcaster").tier) : false;
+  // The broadcaster plan comes from real billing, same as the rest of the app.
+  const { data: billing } = useBilling(!!user);
+  const broadcasterPaid = billing?.plan === "premium";
 
   // How many screens the plan still has room for, so the screens step can warn before publishing.
   const { data: screenAllowance } = useScreenAllowance(!!user);
@@ -198,8 +200,8 @@ const AddSpace = () => {
       // Screens are created one by one because the space page lists them in creation order;
       // each screen's slots start as soon as it exists, without waiting on earlier screens.
       let screensFailed = 0;
-      // The backend says why a screen was refused (usually the plan's screen limit); show
-      // that rather than a bare count.
+      let screensCreated = 0;
+      // Show the backend's reason for the first failed screen rather than a bare count.
       let screenError: string | null = null;
       const slotJobs: Promise<boolean>[] = [];
       for (const screen of toScreenRequests(draft)) {
@@ -208,6 +210,7 @@ const AddSpace = () => {
             `/api/spaces/${created.id}/screens`,
             { label: screen.label },
           );
+          screensCreated += 1;
           for (const slot of screen.slots) {
             slotJobs.push(
               api.post(`/api/spaces/${created.id}/screens/${createdScreen.id}/slots`, slot).then(() => true, () => false),
@@ -258,7 +261,12 @@ const AddSpace = () => {
       clearDraft();
       await queryClient.invalidateQueries({ queryKey: ["spaces-mine"] });
       await queryClient.invalidateQueries({ queryKey: SCREEN_ALLOWANCE_KEY });
-      toast.success("Space published");
+      // Every new screen starts inactive, so say so rather than implying they're on air.
+      toast.success("Space published", screensCreated > 0 ? {
+        description: `${screensCreated === 1 ? "Its screen was" : "Its screens were"} added as inactive. Activate ${
+          screensCreated === 1 ? "it" : "them"} on the space page to put ${screensCreated === 1 ? "it" : "them"} on air.`,
+        duration: 10_000,
+      } : undefined);
       navigate(`/spaces/${created.id}`);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Something went wrong");
@@ -319,6 +327,7 @@ const AddSpace = () => {
           {step === "screens" && (
             <StepScreens
               screens={draft.screens}
+              inactiveNotice
               allowance={screenAllowance && {
                 allowance: screenAllowance.allowance,
                 left: screensLeft(screenAllowance),

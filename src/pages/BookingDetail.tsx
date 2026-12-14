@@ -155,14 +155,17 @@ function StarRating({ value, onChange }: { value: number; onChange: (v: number) 
 
 /**
  * Who can do what to an ad:
- * - active: the advertiser can archive it
- * - archived: the advertiser can make it active again or delete it
+ * - active: while the booking is still pending, the advertiser can archive it (once confirmed, swaps replace it on approval)
+ * - archived: on pending/accepted/active bookings, the advertiser can reactivate it or delete it if another active asset exists
  * - pending_review (a swap on an accepted booking): only the broadcaster acts, approving or rejecting it
  * - rejected: nobody; the old ad keeps playing, and the advertiser can upload another
  */
 function AssetCard({
   asset,
   viewer,
+  canArchive,
+  canReactivate,
+  canDelete,
   actioning,
   onArchive,
   onActivate,
@@ -172,6 +175,9 @@ function AssetCard({
 }: {
   asset: Asset;
   viewer: "advertiser" | "broadcaster" | "other";
+  canArchive: boolean;
+  canReactivate: boolean;
+  canDelete: boolean;
   actioning: boolean;
   onArchive: () => void;
   onActivate: () => void;
@@ -202,20 +208,24 @@ function AssetCard({
       <div className="px-3 py-2.5 flex items-center justify-between gap-2">
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${status.cn}`}>{status.label}</span>
 
-        {viewer === "advertiser" && asset.status === "active" && (
+        {viewer === "advertiser" && asset.status === "active" && canArchive && (
           <Button size="icon" variant="ghost" className={iconCn} disabled={actioning} onClick={onArchive} title="Archive">
             <Archive className="h-3.5 w-3.5" />
           </Button>
         )}
-        {viewer === "advertiser" && asset.status === "archived" && (
+        {viewer === "advertiser" && asset.status === "archived" && (canReactivate || canDelete) && (
           <div className="flex items-center gap-0.5">
-            <Button size="icon" variant="ghost" className={iconCn} disabled={actioning} onClick={onActivate} title="Make active">
-              <RefreshCw className="h-3.5 w-3.5" />
-            </Button>
-            <Button size="icon" variant="ghost" className={`${iconCn} text-red-500 hover:text-red-600 hover:bg-red-50`}
-              disabled={actioning} onClick={onDelete} title="Delete permanently">
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
+            {canReactivate && (
+              <Button size="icon" variant="ghost" className={iconCn} disabled={actioning} onClick={onActivate} title="Make active">
+                <RefreshCw className="h-3.5 w-3.5" />
+              </Button>
+            )}
+            {canDelete && (
+              <Button size="icon" variant="ghost" className={`${iconCn} text-red-500 hover:text-red-600 hover:bg-red-50`}
+                disabled={actioning} onClick={onDelete} title="Delete permanently">
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            )}
           </div>
         )}
         {viewer === "broadcaster" && asset.status === "pending_review" && (
@@ -569,6 +579,8 @@ const BookingDetail = () => {
   const pendingSwap = assets.some(a => a.status === "pending_review") || !!booking.has_pending_creative_review;
   // Swaps on an accepted booking go to the broadcaster for review, and have to match the current ad's length.
   const isLive = booking.status === "accepted" || booking.status === "active";
+  const canSwapCreative = booking.status === "pending" || isLive;
+  const canArchiveActive = booking.status === "pending";
   const uploadBlockedTitle = pendingSwap ? "Wait until the broadcaster has reviewed the new ad" : undefined;
   const location = [space?.city, space?.region, space?.country].filter(Boolean).join(", ") || null;
 
@@ -763,7 +775,7 @@ const BookingDetail = () => {
         <div className="space-y-4">
           <div className="flex items-center justify-between gap-4">
             <h2 className="text-lg font-semibold">Creative assets</h2>
-            {!isBookingBroadcaster && (
+            {!isBookingBroadcaster && canSwapCreative && (
               <div className="flex gap-2">
                 <Button
                   size="sm" variant="outline"
@@ -811,9 +823,11 @@ const BookingDetail = () => {
           )}
 
           {assets.length === 0 ? (
-            isBookingBroadcaster ? (
+            isBookingBroadcaster || !canSwapCreative ? (
               <p className="text-sm text-muted-foreground py-4">
-                No creative assets have been uploaded by the advertiser yet.
+                {isBookingBroadcaster
+                  ? "No creative assets have been uploaded by the advertiser yet."
+                  : "No creative assets on this booking."}
               </p>
             ) : (
               <button
@@ -834,6 +848,9 @@ const BookingDetail = () => {
                   key={asset.id}
                   asset={asset}
                   viewer={isBookingBroadcaster ? "broadcaster" : isBookingAdvertiser ? "advertiser" : "other"}
+                  canArchive={canArchiveActive}
+                  canReactivate={canSwapCreative}
+                  canDelete={canSwapCreative && !!activeAsset}
                   actioning={assetActioning === asset.id}
                   onArchive={() => handleArchive(asset.id)}
                   onActivate={() => handleActivate(asset.id)}
@@ -842,7 +859,7 @@ const BookingDetail = () => {
                   onReject={() => handleReview(asset.id, "reject")}
                 />
               ))}
-              {!isBookingBroadcaster && (
+              {!isBookingBroadcaster && canSwapCreative && (
                 <button
                   disabled={uploading || pendingSwap}
                   title={uploadBlockedTitle}

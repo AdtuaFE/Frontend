@@ -1,5 +1,21 @@
 // The ad file (creative) an advertiser attaches when booking a screen or accepting an offer.
 
+export type CampaignAsset = {
+  id: number;
+  campaign_id: number;
+  storage_path: string;
+  mime_type: string;
+  duration_seconds: number;
+  original_name: string | null;
+  spots_consumed?: number;
+  signed_url: string | null;
+  created_at: string;
+};
+
+export type Creative =
+  | { kind: "upload"; file: File; seconds: number; video: boolean }
+  | { kind: "pool"; asset: CampaignAsset; seconds: number; video: boolean };
+
 /** The types and size the backend accepts for a creative. */
 export const CREATIVE_TYPES = "image/jpeg,image/png,image/webp,image/gif,video/mp4,video/quicktime";
 export const CREATIVE_MAX_BYTES = 100 * 1024 * 1024;
@@ -13,6 +29,28 @@ export function spotsFor(seconds: number): number {
 }
 
 export const isVideoFile = (file: File) => file.type.startsWith("video/");
+export const isVideoMime = (mimeType: string) => mimeType.startsWith("video/");
+
+export function campaignAssetLabel(asset: Pick<CampaignAsset, "id" | "original_name" | "storage_path">): string {
+  return asset.original_name || asset.storage_path.split("/").pop() || `Ad #${asset.id}`;
+}
+
+export function campaignAssetMeta(asset: Pick<CampaignAsset, "mime_type" | "duration_seconds">): {
+  seconds: number;
+  video: boolean;
+  spots: number;
+} {
+  const video = isVideoMime(asset.mime_type);
+  const seconds = video ? asset.duration_seconds : SPOT_SECONDS;
+  return { seconds, video, spots: video ? spotsFor(seconds) : 1 };
+}
+
+/** Clicking the already-selected pool ad deselects it (`null`); otherwise selects `asset`. */
+export function togglePoolCreative(current: Creative | null, asset: CampaignAsset): Creative | null {
+  if (current?.kind === "pool" && current.asset.id === asset.id) return null;
+  const { seconds, video } = campaignAssetMeta(asset);
+  return { kind: "pool", asset, seconds, video };
+}
 
 /** Why this file can't be used as a creative, or null if it can. */
 export function creativeError(file: File): string | null {

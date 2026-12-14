@@ -4,19 +4,20 @@
 import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
 import { fmtPrice } from "@/components/browse/browseData";
 import { Btn } from "@/components/browse/primitives";
 import { daysIn, fmtSpan, isoOf } from "./bookingFlow";
 import { DecisionDialog, DialogSection, MoneyRows, MoneySkeleton, Notice, Subject } from "./DecisionDialog";
 import {
-  ago, cancelNotice, feeBreakdown, fetchCancelPreview, fmtWhen, inGrace, minus, previewWentStale, startsIn,
+  ago, cancelBooking, cancelNotice, feeBreakdown, fetchCancelPreview, fmtWhen, hoursUntil, inGrace, isConflict, minus,
+  previewWentStale, startsIn,
 } from "./slotActions";
 
 const EVERY_DAY = [1, 2, 3, 4, 5, 6, 7];
 
 export function CancelBookingDialog({
-  open, onOpenChange, bookingId, screenTitle, name, slotNames, startDate, endDate, acceptedAt, booked, partlyReleased, onDone,
+  open, onOpenChange, bookingId, screenTitle, name, slotNames, startDate, endDate, acceptedAt, fromOffer, booked,
+  partlyReleased, onDone,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -30,6 +31,8 @@ export function CancelBookingDialog({
   startDate: string;
   endDate: string;
   acceptedAt: string | null | undefined;
+  /** Came from a broadcaster's offer: the backend doesn't adjust the fee for review time there. */
+  fromOffer: boolean;
   /** Value of the time slots still booked (approved or paused). */
   booked: number;
   /** Some time slots were already released, so the first row isn't the whole booking. */
@@ -37,7 +40,7 @@ export function CancelBookingDialog({
   onDone: () => Promise<unknown>;
 }) {
   const [busy, setBusy] = useState(false);
-  const { data: preview, isError, error, refetch, dataUpdatedAt, isFetching } = useQuery({
+  const { data: preview, isError, error, refetch, dataUpdatedAt } = useQuery({
     queryKey: ["cancel-preview", bookingId],
     queryFn: () => fetchCancelPreview(bookingId),
     enabled: open,
@@ -54,7 +57,7 @@ export function CancelBookingDialog({
   const started = today >= start;
   const fee = preview ? feeBreakdown(preview, booked) : null;
   const grace = !!preview && inGrace(preview);
-  const notice = fee ? cancelNotice(fee, { started, grace }) : null;
+  const notice = fee ? cancelNotice(fee, { started, grace, hoursToStart: hoursUntil(start) }) : null;
 
   const when = notice === "grace" && acceptedAt
     ? `Approved ${ago(acceptedAt)}.`
@@ -82,12 +85,20 @@ export function CancelBookingDialog({
     }
     setBusy(true);
     try {
-      await api.patch(`/api/bookings/${bookingId}/status`, { status: "cancelled" });
+      // The backend refuses (409) if the fee would now be higher than the one on screen.
+      await cancelBooking(bookingId, preview.broadcaster_credit);
       await onDone();
       toast.success("Booking cancelled");
       onOpenChange(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Couldn't cancel the booking");
+      // Nothing was cancelled. Reload so the page and the numbers show what's true now.
+      await onDone();
+      if (isConflict(err)) {
+        await refetch();
+        toast.info(err instanceof Error ? err.message : "Check the new numbers before you cancel.");
+      } else {
+        toast.error(err instanceof Error ? err.message : "Couldn't cancel the booking");
+      }
     } finally {
       setBusy(false);
     }
@@ -97,7 +108,7 @@ export function CancelBookingDialog({
     <DecisionDialog open={open} onOpenChange={o => { if (!busy) onOpenChange(o); }} title="Cancel this booking?"
       footer={<>
         <Btn disabled={busy} onClick={() => onOpenChange(false)}>Keep booking</Btn>
-        <Btn variant="danger" disabled={busy || !preview || isFetching} onClick={confirm}>{busy ? "Cancelling…" : "Cancel booking"}</Btn>
+        <Btn variant="danger" disabled={busy || !preview} onClick={confirm}>{busy ? "Cancelling…" : "Cancel booking"}</Btn>
       </>}>
       <DialogSection>
         <Subject name={screenTitle} detail={`${slotNames}, ${fmtSpan(start, end)}. ${when}`} />
@@ -125,7 +136,8 @@ export function CancelBookingDialog({
           )}
           {notice === "close" && (
             <Notice tone="warning">
-              The fee goes up the closer you cancel to the start date. The time {name} took to review your request isn't counted against you.
+              The fee goes up the closer you cancel to the start date.
+              {!fromOffer && ` The time ${name} took to review your request isn't counted against you.`}
             </Notice>
           )}
           {notice === "playing" && (

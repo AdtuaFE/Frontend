@@ -24,16 +24,21 @@ export const STATUS_LOOK: Record<AdvertiserStatus, { label: string; tone: Status
 
 /**
  * A cancelled booking reads Withdrawn when it never got past the request, and Cancelled when it
- * had been approved: the backend stamps `accepted_at` on approval, and older approved bookings
- * without the stamp still show a Released time slot once the advertiser cancels them.
+ * had been approved. `cancelled_with_fee` is the backend's own signal: it's set (true or false)
+ * only when an approved booking is cancelled, by either side. `accepted_at` and released or paused
+ * time slots cover bookings cancelled before that field existed.
  */
-const wasApproved = (b: { accepted_at?: string | null; booking_slots?: { status?: string }[] }) =>
-  !!b.accepted_at || !!b.booking_slots?.some(s => s.status === "released" || s.status === "held");
+const wasApproved = (b: {
+  cancelled_with_fee?: boolean | null; accepted_at?: string | null; booking_slots?: { status?: string }[];
+}) =>
+  b.cancelled_with_fee != null ||
+  !!b.accepted_at ||
+  !!b.booking_slots?.some(s => s.status === "released" || s.status === "held");
 
 export function advertiserStatus(
   b: {
     status: string; start_date: string; end_date: string; needs_resolution?: boolean;
-    accepted_at?: string | null; booking_slots?: { status?: string }[];
+    cancelled_with_fee?: boolean | null; accepted_at?: string | null; booking_slots?: { status?: string }[];
   },
   today = isoOf(new Date()),
 ): AdvertiserStatus {

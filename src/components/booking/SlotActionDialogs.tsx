@@ -10,7 +10,8 @@ import { Btn } from "@/components/browse/primitives";
 import { daysIn, fmtDay, isoOf } from "./bookingFlow";
 import { DecisionDialog, DialogSection, MoneyRows, MoneySkeleton, Notice, SayList, Subject } from "./DecisionDialog";
 import {
-  PAUSABLE, RELEASABLE, feeBreakdown, fetchReleasePreview, joinNames, minus, pauseSlot, previewWentStale, runOnRows, sumPreviews,
+  PAUSABLE, RELEASABLE, feeBreakdown, fetchGroupReleasePreview, isConflict, joinNames, minus, pauseSlot, previewWentStale,
+  runOnRows,
 } from "./slotActions";
 
 /** One time slot on the booking: its weekday rows folded together, as the booking table shows it. */
@@ -90,14 +91,15 @@ export function ReleaseSlotDialog({ open, onOpenChange, bookingId, screenTitle, 
 }) {
   const [busy, setBusy] = useState(false);
   const slotIds = ids(group, RELEASABLE);
-  const { data: preview, isError, error, refetch, dataUpdatedAt, isFetching } = useQuery({
+  const { data, isError, error, refetch, dataUpdatedAt } = useQuery({
     queryKey: ["release-preview", bookingId, slotIds.join(",")],
-    queryFn: async () => sumPreviews(await Promise.all(slotIds.map(id => fetchReleasePreview(bookingId, id)))),
+    queryFn: () => fetchGroupReleasePreview(bookingId, slotIds),
     enabled: open && slotIds.length > 0,
     staleTime: 0,
     gcTime: 0,
     refetchInterval: open ? 60_000 : false,
   });
+  const preview = data?.total;
 
   const today = isoOf(new Date());
   const from = today > startDate.slice(0, 10) ? today : startDate.slice(0, 10);
@@ -118,11 +120,20 @@ export function ReleaseSlotDialog({ open, onOpenChange, bookingId, screenTitle, 
       return;
     }
     setBusy(true);
-    const { done, error } = await runOnRows(slotIds, id => pauseSlot(bookingId, id, "release"));
+    // Each row sends the fee its own preview showed, so the backend refuses (409) rather than charge more.
+    const { done, error: failed, failure } = await runOnRows(slotIds, id =>
+      pauseSlot(bookingId, id, "release", data?.perRow[id]?.broadcaster_credit));
     await onDone();
     setBusy(false);
-    if (error) {
-      toast.error(done ? `Released ${done} of ${slotIds.length} days of ${group.label}. ${error}` : error);
+    if (failed) {
+      const message = done ? `Released ${done} of ${slotIds.length} days of ${group.label}. ${failed}` : failed;
+      if (isConflict(failure)) {
+        // Nothing more was released. Show the new numbers and let them decide again.
+        await refetch();
+        toast.info(message);
+      } else {
+        toast.error(message);
+      }
       return;
     }
     toast.success(others.length ? `${group.label} released` : `${group.label} released and the booking is closed`);
@@ -133,7 +144,7 @@ export function ReleaseSlotDialog({ open, onOpenChange, bookingId, screenTitle, 
     <DecisionDialog open={open} onOpenChange={o => { if (!busy) onOpenChange(o); }} title={`Release ${group.label}?`}
       footer={<>
         <Btn disabled={busy} onClick={() => onOpenChange(false)}>Back</Btn>
-        <Btn variant="danger" disabled={busy || !preview || isFetching} onClick={confirm}>{busy ? "Releasing…" : "Release slot"}</Btn>
+        <Btn variant="danger" disabled={busy || !preview} onClick={confirm}>{busy ? "Releasing…" : "Release slot"}</Btn>
       </>}>
       <DialogSection>
         <Subject name={screenTitle}

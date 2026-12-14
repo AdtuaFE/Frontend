@@ -40,6 +40,10 @@ export type ViewBooking = {
   created_at: string;
   /** Set when the broadcaster approved; starts the 6 hour free cancellation window. */
   accepted_at?: string | null;
+  /** Set (true or false) only when an approved booking was cancelled. */
+  cancelled_with_fee?: boolean | null;
+  /** The booking came from a broadcaster's offer. */
+  offer_space_id?: number | null;
   needs_resolution?: boolean;
   booking_slots?: ViewBookingSlot[];
 };
@@ -182,7 +186,14 @@ export function AdvertiserBookingView({
     }
     // A resume with nothing left to play closes the time slot and answers with the money moved.
     const closed = results.some(r => r && typeof r === "object" && "advertiser_refund" in r);
-    toast.success(closed ? `${g.label} had no days left to play, so it's closed now` : `Ads resumed on ${g.label}`);
+    // One that lost a race (the row was released meanwhile) answers with the booking unchanged.
+    const stuck = results.some((r, i) => {
+      if (r && typeof r === "object" && "advertiser_refund" in r) return false;
+      const row = (r as { booking_slots?: { slot_id: number; status: string }[] }).booking_slots?.find(s => s.slot_id === slotIds[i]);
+      return !!row && row.status !== "approved";
+    });
+    if (stuck) toast.info(`${g.label} changed before it could resume. The table shows where it stands now.`);
+    else toast.success(closed ? `${g.label} had no days left to play, so it's closed now` : `Ads resumed on ${g.label}`);
   };
   const allDays = daysIn(booking.start_date.slice(0, 10), booking.end_date.slice(0, 10), [1, 2, 3, 4, 5, 6, 7]);
 
@@ -245,10 +256,13 @@ export function AdvertiserBookingView({
     );
   }
 
-  // What was reserved across every time slot. The backend lowers total_price as time slots are
-  // released, so after a release or cancel it no longer matches the table's rows.
-  const requested = bss.reduce((n, b) => n + Number(b.reserved_price || 0), 0) || total;
-  const moneyRows: [string, string][] = [["Booking total", fmtPrice(status === "cancelled" ? requested : total)]];
+  // What was reserved, from the time slot rows. The backend lowers total_price as time slots are
+  // released, so after a release or cancel it no longer matches the table. The request line keeps
+  // every row; the total leaves out dropped and moved rows, whose money went back or moved on.
+  const sumReserved = (rows: ViewBookingSlot[]) => rows.reduce((n, b) => n + Number(b.reserved_price || 0), 0);
+  const requested = sumReserved(bss) || total;
+  const keptTotal = sumReserved(bss.filter(b => b.status !== "dropped" && b.status !== "rescheduled")) || total;
+  const moneyRows: [string, string][] = [["Booking total", fmtPrice(status === "cancelled" ? keptTotal : total)]];
   if (status === "waiting" || status === "not_approved") moneyRows.push(["On hold", fmtPrice(total)]);
   else if (status === "scheduled") moneyRows.push(["Paid when it plays", fmtPrice(total)]);
   else if (status === "playing") {
@@ -403,7 +417,7 @@ export function AdvertiserBookingView({
                   <tr className="bg-[#f8faff] text-sm font-medium text-[#1a1d25]">
                     <td className="border-t border-[#e3e5ea] p-4">Total for {allDays} day{allDays === 1 ? "" : "s"}</td>
                     <td className="border-t border-[#e3e5ea]" /><td className="border-t border-[#e3e5ea]" /><td className="border-t border-[#e3e5ea]" />
-                    <td className="border-t border-[#e3e5ea] p-4 text-right tabular-nums">{fmtPrice(bss.some(b => b.status === "released") ? requested : total)}</td>
+                    <td className="border-t border-[#e3e5ea] p-4 text-right tabular-nums">{fmtPrice(status === "cancelled" || bss.some(b => b.status === "released") ? keptTotal : total)}</td>
                     {live && <td className="border-t border-[#e3e5ea]" />}
                   </tr>
                 </tbody>
@@ -469,7 +483,8 @@ export function AdvertiserBookingView({
       {live && (
         <CancelBookingDialog open={cancelOpen} onOpenChange={setCancelOpen} bookingId={booking.id} screenTitle={title} name={name}
           slotNames={joinNames(liveRows.map(r => r.label))} startDate={booking.start_date} endDate={booking.end_date}
-          acceptedAt={booking.accepted_at} booked={booked} partlyReleased={bss.some(b => b.status === "released")} onDone={onChanged} />
+          acceptedAt={booking.accepted_at} fromOffer={booking.offer_space_id != null} booked={booked}
+          partlyReleased={bss.some(b => b.status === "released")} onDone={onChanged} />
       )}
       {pausingRow && (
         <PauseAdsDialog open onOpenChange={o => { if (!o) setPausing(null); }} bookingId={booking.id} screenTitle={title}

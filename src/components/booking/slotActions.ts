@@ -2,7 +2,7 @@
 // The backend works per screen slot, one per weekday, so a time slot like "Lunch, Mon to Fri"
 // is five rows: pausing or releasing it means one call per row, and its preview is their sum.
 
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 
 /** What a cancel or release would move right now. Previews write nothing. */
 export type MoneyPreview = {
@@ -25,9 +25,23 @@ export const fetchCancelPreview = (bookingId: number) =>
 export const fetchReleasePreview = (bookingId: number, slotId: number) =>
   api.get<MoneyPreview>(`/api/bookings/${bookingId}/slots/${slotId}/pause/preview?action=release`);
 
-/** `release` (and a `resume` that closes a slot with nothing left) answer with the money moved. */
-export const pauseSlot = (bookingId: number, slotId: number, action: PauseAction) =>
-  api.post<Partial<MoneyPreview> & Record<string, unknown>>(`/api/bookings/${bookingId}/slots/${slotId}/pause`, { action });
+/**
+ * `release` (and a `resume` that closes a slot with nothing left) answer with the money moved;
+ * `hold` and a plain `resume` answer with the booking. A release sends the fee the advertiser was
+ * shown, so the backend refuses (409) rather than charge more than that.
+ */
+export const pauseSlot = (bookingId: number, slotId: number, action: PauseAction, expectedFee?: number) =>
+  api.post<Partial<MoneyPreview> & Record<string, unknown>>(`/api/bookings/${bookingId}/slots/${slotId}/pause`, {
+    action,
+    ...(expectedFee != null && { expected_cancellation_fee: Number(expectedFee) }),
+  });
+
+/** Cancels an approved booking. Same guard: a fee higher than the one shown gets a 409 instead. */
+export const cancelBooking = (bookingId: number, expectedFee: number) =>
+  api.patch(`/api/bookings/${bookingId}/status`, { status: "cancelled", expected_cancellation_fee: Number(expectedFee) });
+
+/** The backend's 409: the fee went up since the preview, or the booking changed meanwhile. Nothing was done. */
+export const isConflict = (err: unknown) => err instanceof ApiError && err.status === 409;
 
 const cents = (n: number) => Math.round(n * 100) / 100;
 
@@ -38,6 +52,14 @@ export function sumPreviews(previews: MoneyPreview[]): MoneyPreview {
     broadcaster_credit: cents(previews.reduce((n, p) => n + (Number(p.broadcaster_credit) || 0), 0)),
     grace_deadline: previews.find(p => p.grace_deadline)?.grace_deadline ?? null,
   };
+}
+
+/** Each weekday row's release preview (its fee goes back with that row's release) and their sum. */
+export async function fetchGroupReleasePreview(bookingId: number, slotIds: number[]) {
+  const rows = await Promise.all(slotIds.map(id => fetchReleasePreview(bookingId, id)));
+  const perRow: Record<number, MoneyPreview> = {};
+  slotIds.forEach((id, i) => { perRow[id] = rows[i]; });
+  return { perRow, total: sumPreviews(rows) };
 }
 
 export type FeeBreakdown = {
@@ -75,10 +97,19 @@ export const inGrace = (p: Pick<MoneyPreview, "grace_deadline">, now = Date.now(
  */
 export type CancelNotice = "grace" | "far" | "close" | "playing";
 
-export function cancelNotice(b: FeeBreakdown, opts: { started: boolean; grace: boolean }): CancelNotice {
+/** Notice that makes every day free: the backend's fee curve covers the last 72 hours before each day. */
+export const FREE_NOTICE_HOURS = 72;
+
+/** Hours from now until a date begins, at UTC midnight like the booking dates. */
+export const hoursUntil = (isoDate: string, now = Date.now()) =>
+  (Date.parse(`${isoDate.slice(0, 10)}T00:00:00Z`) - now) / 3_600_000;
+
+/** Null when no sentence fits, e.g. a free $0 booking that starts in under 3 days. */
+export function cancelNotice(b: FeeBreakdown, opts: { started: boolean; grace: boolean; hoursToStart: number }): CancelNotice | null {
   if (b.fee <= 0 && opts.grace) return "grace";
   if (opts.started) return "playing";
-  return b.fee > 0 ? "close" : "far";
+  if (b.fee > 0) return "close";
+  return opts.hoursToStart >= FREE_NOTICE_HOURS ? "far" : null;
 }
 
 /**
@@ -133,8 +164,8 @@ export async function runOnRows<T>(slotIds: number[], run: (slotId: number) => P
     try {
       results.push(await run(id));
     } catch (err) {
-      return { results, done: results.length, error: err instanceof Error ? err.message : "Something went wrong" };
+      return { results, done: results.length, error: err instanceof Error ? err.message : "Something went wrong", failure: err };
     }
   }
-  return { results, done: results.length, error: null as string | null };
+  return { results, done: results.length, error: null as string | null, failure: null as unknown };
 }

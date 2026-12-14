@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { ApiError } from "@/lib/api";
 import {
-  ago, cancelNotice, daysBetween, feeBreakdown, inGrace, joinNames, previewWentStale, runOnRows, startsIn, sumPreviews,
+  ago, cancelNotice, daysBetween, feeBreakdown, hoursUntil, inGrace, isConflict, joinNames, previewWentStale, runOnRows,
+  startsIn, sumPreviews,
 } from "./slotActions";
 
 describe("feeBreakdown", () => {
@@ -29,11 +31,28 @@ describe("cancelNotice", () => {
   const paid = feeBreakdown({ advertiser_refund: 153.03, broadcaster_credit: 26.97, grace_deadline: null }, 180);
 
   it("picks the board 8b state", () => {
-    expect(cancelNotice(free, { started: false, grace: true })).toBe("grace");
-    expect(cancelNotice(free, { started: true, grace: true })).toBe("grace");
-    expect(cancelNotice(free, { started: false, grace: false })).toBe("far");
-    expect(cancelNotice(paid, { started: false, grace: false })).toBe("close");
-    expect(cancelNotice(paid, { started: true, grace: false })).toBe("playing");
+    expect(cancelNotice(free, { started: false, grace: true, hoursToStart: 30 })).toBe("grace");
+    expect(cancelNotice(free, { started: true, grace: true, hoursToStart: -5 })).toBe("grace");
+    expect(cancelNotice(free, { started: false, grace: false, hoursToStart: 80 })).toBe("far");
+    expect(cancelNotice(paid, { started: false, grace: false, hoursToStart: 30 })).toBe("close");
+    expect(cancelNotice(paid, { started: true, grace: false, hoursToStart: -5 })).toBe("playing");
+  });
+
+  it("says nothing about notice when a free booking starts within 3 days", () => {
+    // A $0 booking is free at any notice, so "more than 3 days before the start date" wouldn't be true.
+    expect(cancelNotice(free, { started: false, grace: false, hoursToStart: 30 })).toBeNull();
+  });
+
+  it("counts hours to the start date from UTC midnight", () => {
+    expect(hoursUntil("2026-12-17", Date.parse("2026-12-14T18:00:00Z"))).toBe(54);
+  });
+});
+
+describe("isConflict", () => {
+  it("is true only for the backend's 409", () => {
+    expect(isConflict(new ApiError("The amount changed since you looked", 409))).toBe(true);
+    expect(isConflict(new ApiError("Insufficient wallet balance", 400))).toBe(false);
+    expect(isConflict(new Error("Network error"))).toBe(false);
   });
 });
 
@@ -74,7 +93,8 @@ describe("runOnRows", () => {
       return id;
     });
     expect(seen).toEqual([1, 2]);
-    expect(out).toEqual({ results: [1], done: 1, error: "Campaign is paused" });
+    expect(out).toMatchObject({ results: [1], done: 1, error: "Campaign is paused" });
+    expect(out.failure).toBeInstanceOf(Error);
   });
 });
 

@@ -1,23 +1,40 @@
 import { useState } from "react";
-import { ChevronUp, Plus, Info, Trash2, Check } from "lucide-react";
+import { Link } from "react-router-dom";
+import { ChevronUp, Plus, Info, Trash2, Check, AlertTriangle } from "lucide-react";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { AdornedInput, Field, StepNav, TextInput, fieldCn, fieldErrCn } from "./primitives";
-import { AD_FORMATS, DISPLAY_TYPES, emptyScreen, type ScreenDraft } from "./types";
+import { AD_FORMATS, DISPLAY_TYPES, SCREEN_NAME_MAX, emptyScreen, type ScreenDraft } from "./types";
+import { limitMessage } from "@/lib/screenAllowance";
 
 type Props = {
   screens: ScreenDraft[];
+  /** False when adding one screen to an existing space: hides "Add Screen". */
+  allowMultiple?: boolean;
+  /** Label for the next button; defaults to "Next". */
+  nextLabel?: string;
+  /** The plan's screen limit and how many more can be added; absent while loading. */
+  allowance?: { allowance: number; left: number };
+  /**
+   * Shows that new screens start inactive (the backend creates every screen inactive, whatever
+   * the plan's room), plus the plan limit when the screens wouldn't all fit. Off when the page
+   * shows its own notice.
+   */
+  inactiveNotice?: boolean;
   errors: Record<string, string>;
   onChange: (screens: ScreenDraft[]) => void;
   onBack: () => void;
   onNext: () => void;
 };
 
-export function StepScreens({ screens, errors, onChange, onBack, onNext }: Props) {
+export function StepScreens({
+  screens, allowMultiple = true, nextLabel, allowance, inactiveNotice = false, errors, onChange, onBack, onNext,
+}: Props) {
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
+  const overLimit = !!allowance && screens.length > allowance.left;
 
   const patch = (id: string, p: Partial<ScreenDraft>) =>
     onChange(screens.map(s => (s.id === id ? { ...s, ...p } : s)));
@@ -32,6 +49,24 @@ export function StepScreens({ screens, errors, onChange, onBack, onNext }: Props
 
   return (
     <div className="flex w-full flex-col gap-8">
+      {inactiveNotice && (
+        <div className="flex w-full items-start gap-3 rounded-[16px] border border-blue-200 bg-blue-50 p-4 text-sm text-blue-900">
+          <Info className="mt-0.5 size-4 shrink-0" />
+          <p>
+            New screens start as <strong>inactive</strong>. Activate them from the space page to put them on air.
+            {allowance && overLimit && (
+              <>
+                {" "}{limitMessage(allowance.allowance)}{" "}
+                {allowance.left === 0
+                  ? "You're using all of them right now, so you'll need to deactivate another screen or upgrade before activating these."
+                  : `You have room to run ${allowance.left} more, so deactivate another screen or upgrade to run the rest.`}{" "}
+                <Link to="/settings?tab=plans" className="font-semibold underline">See plans</Link>
+              </>
+            )}
+          </p>
+        </div>
+      )}
+
       {screens.map((screen, i) => {
         const isOpen = !collapsed[screen.id];
         const title = screen.name.trim() || (screens.length > 1 ? `Screen ${i + 1}` : "Screen");
@@ -68,6 +103,7 @@ export function StepScreens({ screens, errors, onChange, onBack, onNext }: Props
                     <TextInput
                       invalid={!!errors[`screen.${screen.id}.name`]}
                       placeholder="Sports Screen"
+                      maxLength={SCREEN_NAME_MAX}
                       value={screen.name}
                       onChange={e => patch(screen.id, { name: e.target.value })}
                     />
@@ -157,7 +193,7 @@ export function StepScreens({ screens, errors, onChange, onBack, onNext }: Props
         );
       })}
 
-      <div className="flex w-full flex-col items-start justify-center">
+      {allowMultiple && <div className="flex w-full flex-col items-start justify-center">
         <button
           type="button"
           onClick={() =>
@@ -171,9 +207,9 @@ export function StepScreens({ screens, errors, onChange, onBack, onNext }: Props
             text-sm font-semibold text-[#4a5565] transition-colors hover:bg-[#f2f5ff] hover:text-[#3a47c2]">
           <Plus className="size-4" />Add Screen
         </button>
-      </div>
+      </div>}
 
-      <StepNav onBack={onBack} onNext={onNext} />
+      <StepNav onBack={onBack} onNext={onNext} nextLabel={nextLabel} />
     </div>
   );
 }

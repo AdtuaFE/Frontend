@@ -10,6 +10,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { toast } from "sonner";
 import { LocationAutocomplete, type LocationResult } from "@/components/LocationAutocomplete";
+import { BILLING_KEY } from "@/lib/billing";
+import { SCREEN_ALLOWANCE_KEY } from "@/lib/screenAllowance";
 
 export type SpaceFields = {
   id: number;
@@ -173,8 +175,13 @@ export function EditSpaceModal({ open, onOpenChange, space }: Props) {
         interests: interests.length > 0 ? interests : undefined,
         is_active: form.isActive,
       });
-      await queryClient.invalidateQueries({ queryKey: ["space", space.id] });
-      await queryClient.invalidateQueries({ queryKey: ["spaces-mine"] });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["space", space.id] }),
+        queryClient.invalidateQueries({ queryKey: ["spaces-mine"] }),
+        queryClient.invalidateQueries({ queryKey: ["space-screens", space.id] }),
+        queryClient.invalidateQueries({ queryKey: SCREEN_ALLOWANCE_KEY }),
+        queryClient.invalidateQueries({ queryKey: BILLING_KEY }),
+      ]);
       setLocationSearch("");
       onOpenChange(false);
       toast.success("Space updated");

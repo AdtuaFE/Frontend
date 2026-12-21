@@ -45,8 +45,8 @@ const FAQ = [
   { q: "Will ads take over my screen?", a: "No. Ads only play during the hours you choose." },
   { q: "What kind of screens can I list?", a: "At launch, any screen that plays video and connects to the internet: shop and café TVs, waiting rooms, gyms and hotel lobbies. Cabs, hotel guest rooms and billboards are coming later. If people look at it, we want to hear about it." },
   { q: "What do I need to get started?", a: "A screen and an internet connection. If it's a smart TV, you download the Adtua app. If not, you plug in your own small streaming player. Setup takes a few minutes." },
-  { q: "How much can I earn?", a: "It depends on where your screen is, how many people see it and the prices you set. You keep 40% of every booking on the free plan and 55% on Premium. We'll share real numbers from live screens once we open." },
-  { q: "Does it cost anything?", a: "Joining the waitlist is free. When Adtua opens, the free plan covers your first screen and you keep 40% of every booking. Premium lets you list more screens and raises your share to 55%." },
+  { q: "How much can I earn?", a: "It depends on where your screen is, how many people see it and the prices you set. You keep 75% of every booking on the free plan and 80% on Premium. We'll share real numbers from live screens once we open." },
+  { q: "Does it cost anything?", a: "Joining the waitlist is free. When Adtua opens, the free plan covers your first screen and you keep 75% of every booking. Premium lets you list more screens and raises your share to 80%." },
   { q: "Where do the ads come from?", a: "Local businesses find your screen when they search Adtua and send you a booking request. You can also pitch your screen to campaigns that are open." },
   { q: "When and where does Adtua open?", a: "We haven't set the launch date or cities yet. Everyone on the waitlist hears first, by email." },
 ];
@@ -250,8 +250,8 @@ function WaitlistPage() {
       <section id="paid" className={`rv ${rv("pay")} pad`} data-rv="pay" style={{ maxWidth: 1240, margin: "0 auto", padding: "160px 48px 0" }}>
         <div className="paywrap">
           <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
-            <h2 className="h2" style={{ fontSize: 56, lineHeight: 1.02, fontWeight: 600, color: "#3A47C2" }}>Keep up to 55% of every booking</h2>
-            <p style={{ fontSize: 20, lineHeight: 1.5, color: "#3A3D5C", maxWidth: "26em" }}>Your first screen is free and you keep 40% of what it earns. Go Premium to list more screens and keep 55%.</p>
+            <h2 className="h2" style={{ fontSize: 56, lineHeight: 1.02, fontWeight: 600, color: "#3A47C2" }}>Keep up to 80% of every booking</h2>
+            <p style={{ fontSize: 20, lineHeight: 1.5, color: "#3A3D5C", maxWidth: "26em" }}>Your first screen is free and you keep 75% of what it earns. Go Premium to list more screens and keep 80%.</p>
           </div>
           <div className="paybox" style={{ flexDirection: "column", alignItems: "flex-end", gap: 16 }}>
             <PayoutPreview />

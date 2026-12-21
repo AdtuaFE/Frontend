@@ -143,6 +143,7 @@ const STATUS_ICON: Record<AdvertiserStatus, typeof Clock> = {
   declined: CircleX,
   withdrawn: CircleX,
   expired: CircleX,
+  cancelled: CircleX,
 };
 
 /** The header pill: "Waiting", "Scheduled"… */

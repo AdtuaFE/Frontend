@@ -25,7 +25,7 @@ import { toast } from "sonner";
 import { AdvertiserBookingView } from "@/components/booking/AdvertiserBookingView";
 import { cardCn } from "@/components/booking/bookingUi";
 
-type SlotStatus = "pending" | "approved" | "rejected" | "dropped" | "rescheduled" | "cancelled";
+type SlotStatus = "pending" | "approved" | "rejected" | "dropped" | "rescheduled" | "cancelled" | "held" | "released" | "completed";
 
 /**
  * A booked slot as GET /api/bookings/:id returns it (creating and listing bookings return fewer
@@ -46,6 +46,9 @@ const SLOT_STATUS: Record<SlotStatus, { label: string; cn: string }> = {
   dropped:     { label: "Dropped", cn: "bg-muted text-muted-foreground" },
   rescheduled: { label: "Moved", cn: "bg-muted text-muted-foreground" },
   cancelled:   { label: "Cancelled", cn: "bg-muted text-muted-foreground" },
+  held:        { label: "Ads paused", cn: "bg-muted text-muted-foreground" },
+  released:    { label: "Released", cn: "bg-muted text-muted-foreground" },
+  completed:   { label: "Completed", cn: "bg-muted text-muted-foreground" },
 };
 
 type Booking = {
@@ -59,6 +62,8 @@ type Booking = {
   agreed_cpm: number | null;
   total_price: number | null;
   created_at: string;
+  /** When the broadcaster approved; the free cancellation window runs 6 hours from here. */
+  accepted_at?: string | null;
   booking_slots?: BookingSlot[];
   /** A swapped-in ad is waiting for the broadcaster to approve it. */
   has_pending_creative_review?: boolean;
@@ -66,7 +71,7 @@ type Booking = {
   needs_resolution?: boolean;
 };
 
-type Campaign = { id: number; name: string; advertiser_id: number };
+type Campaign = { id: number; name: string; advertiser_id: number; status?: string };
 type Space = { id: number; name: string; city: string | null; region: string | null; country: string | null };
 type Screen = { id: number; space_id: number; label: string; is_active: boolean };
 type Slot = { id: number; screen_id?: number; label: string; day_of_week: number; start_time: string; end_time: string };
@@ -770,6 +775,8 @@ const BookingDetail = () => {
           uploadBlocked={uploadBlockedTitle}
           adsSection={<section className={`${cardCn} flex flex-col gap-4 p-6`}>{assetsBlock}</section>}
           reviewsSection={booking.status === "completed" ? <section className={`${cardCn} p-6`}>{reviewsBlock}</section> : null}
+          onChanged={() => Promise.all([refreshBooking(), queryClient.invalidateQueries({ queryKey: ["wallet"] })])}
+          campaignPaused={campaign?.status === "paused"}
         />
       ) : (
       <div className="max-w-3xl mx-auto space-y-8">

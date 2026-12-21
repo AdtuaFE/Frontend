@@ -7,10 +7,12 @@ import { cn } from "@/lib/utils";
 
 const focusRing = "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3a47c2]";
 
-type BtnVariant = "primary" | "secondary" | "tertiary" | "link";
+type BtnVariant = "primary" | "secondary" | "tertiary" | "link" | "danger" | "dangerSecondary";
 const btnVariant: Record<BtnVariant, string> = {
   primary: "bg-[#3a47c2] text-white hover:bg-[#2e399f] active:bg-[#232c7b] disabled:bg-[#cad6fe]",
   secondary: "border-[#d2d4d9] bg-white text-[#1a1d25] hover:bg-[#f8faff] active:bg-[#f1f2f7] disabled:border-[#e3e5ea] disabled:text-[#8f929d]",
+  danger: "bg-[#c92324] text-white hover:bg-[#aa0f16] active:bg-[#85040c] disabled:bg-[#ffc6bf]",
+  dangerSecondary: "border-[#d2d4d9] bg-white text-[#aa0f16] hover:bg-[#fef3f1] active:border-[#c92324] active:bg-[#fef3f1] disabled:border-[#e3e5ea] disabled:bg-white disabled:text-[#8f929d]",
   tertiary: "text-[#3a47c2] hover:bg-[#f2f5ff] active:bg-[#e3eafe] disabled:text-[#8f929d] disabled:bg-transparent",
   link: "!h-auto !p-0 border-0 text-[#3a47c2] hover:text-[#2e399f] hover:underline underline-offset-[3px]",
 };

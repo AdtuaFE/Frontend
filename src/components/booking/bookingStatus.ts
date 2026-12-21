@@ -5,7 +5,8 @@
 import { addDays, isoOf } from "./bookingFlow";
 
 export type AdvertiserStatus =
-  | "waiting" | "not_approved" | "scheduled" | "playing" | "completed" | "declined" | "withdrawn" | "expired";
+  | "waiting" | "not_approved" | "scheduled" | "playing" | "completed" | "declined" | "withdrawn" | "expired"
+  | "cancelled";
 
 export type StatusTone = "warning" | "brand" | "success" | "neutral" | "danger";
 
@@ -18,10 +19,27 @@ export const STATUS_LOOK: Record<AdvertiserStatus, { label: string; tone: Status
   declined: { label: "Declined", tone: "neutral" },
   withdrawn: { label: "Withdrawn", tone: "neutral" },
   expired: { label: "Expired", tone: "neutral" },
+  cancelled: { label: "Cancelled", tone: "neutral" },
 };
 
+/**
+ * A cancelled booking reads Withdrawn when it never got past the request, and Cancelled when it
+ * had been approved. `cancelled_with_fee` is the backend's own signal: it's set (true or false)
+ * only when an approved booking is cancelled, by either side. `accepted_at` and released or paused
+ * time slots cover bookings cancelled before that field existed.
+ */
+const wasApproved = (b: {
+  cancelled_with_fee?: boolean | null; accepted_at?: string | null; booking_slots?: { status?: string }[];
+}) =>
+  b.cancelled_with_fee != null ||
+  !!b.accepted_at ||
+  !!b.booking_slots?.some(s => s.status === "released" || s.status === "held");
+
 export function advertiserStatus(
-  b: { status: string; start_date: string; end_date: string; needs_resolution?: boolean },
+  b: {
+    status: string; start_date: string; end_date: string; needs_resolution?: boolean;
+    cancelled_with_fee?: boolean | null; accepted_at?: string | null; booking_slots?: { status?: string }[];
+  },
   today = isoOf(new Date()),
 ): AdvertiserStatus {
   if (b.needs_resolution) return "not_approved";
@@ -33,7 +51,7 @@ export function advertiserStatus(
       return today > b.end_date.slice(0, 10) ? "completed" : "playing";
     case "completed": return "completed";
     case "rejected": return "declined";
-    case "cancelled": return "withdrawn";
+    case "cancelled": return wasApproved(b) ? "cancelled" : "withdrawn";
     case "expired": return "expired";
     default: return "waiting";
   }

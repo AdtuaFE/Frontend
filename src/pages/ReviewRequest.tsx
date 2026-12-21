@@ -191,7 +191,7 @@ const ReviewRequest = () => {
 
   /* ---------- review ---------- */
 
-  const canSend = !!creative && total != null && !quote.pending && !quote.error && !sendError && short == null && !overBudget && !sending;
+  const canSend = !!creative && total != null && !quote.pending && !quote.error && !sendError && short == null && !sending;
 
   return (
     <AppLayout activeNav="browse">
@@ -318,9 +318,9 @@ const ReviewRequest = () => {
               </Callout>
             )}
             {overBudget && left != null && total != null && (
-              <Callout tone="crit" title={`${fmtPrice(total - left)} over Left to spend`}
+              <Callout tone="warn" title={`${fmtPrice(total - left)} over Left to spend`}
                 actions={<Link to={`/campaigns/${draft.campaignId}/edit`} className="inline-flex h-8 items-center rounded-lg border border-[#d2d4d9] bg-white px-3 text-xs font-medium hover:bg-[#f8faff]">Edit budget</Link>}>
-                <p>Edit the screen's time slots or the campaign budget to fit.</p>
+                <p>The budget is a planning guide, so you can still send this request. Your wallet is the real limit.</p>
               </Callout>
             )}
             {short != null && (

@@ -23,6 +23,22 @@ describe("advertiserStatus", () => {
     expect(advertiserStatus(b("pending", { needs_resolution: true }))).toBe("not_approved");
   });
 
+  it("calls it Not approved as soon as one slot is turned down, even with others still pending", () => {
+    expect(advertiserStatus(b("pending", { booking_slots: [{ status: "rejected" }, { status: "pending" }] }))).toBe("not_approved");
+    expect(advertiserStatus(b("pending", { booking_slots: [{ status: "pending" }, { status: "approved" }] }))).toBe("waiting");
+  });
+
+  it("tells declined, cancelled and withdrawn apart for a cancelled booking", () => {
+    // Every slot dropped or moved after a rejection: the backend cancels it, but it was declined.
+    expect(advertiserStatus(b("cancelled", { booking_slots: [{ status: "dropped" }, { status: "rescheduled" }] }))).toBe("declined");
+    // Approved first: backend #42 fields, or (before #42) every slot still approved.
+    expect(advertiserStatus(b("cancelled", { cancelled_with_fee: false, booking_slots: [{ status: "cancelled" }] }))).toBe("cancelled");
+    expect(advertiserStatus(b("cancelled", { accepted_at: "2026-11-01T10:00:00Z" }))).toBe("cancelled");
+    expect(advertiserStatus(b("cancelled", { booking_slots: [{ status: "approved" }, { status: "approved" }] }))).toBe("cancelled");
+    // Pulled back before the broadcaster answered.
+    expect(advertiserStatus(b("cancelled", { booking_slots: [{ status: "pending" }] }))).toBe("withdrawn");
+  });
+
   it("knows which endings return the money", () => {
     expect(["declined", "withdrawn", "expired"].every(s => isReturned(s as never))).toBe(true);
     expect(isReturned("completed")).toBe(false);

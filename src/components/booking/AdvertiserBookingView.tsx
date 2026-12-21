@@ -148,7 +148,7 @@ export function AdvertiserBookingView({
             {rejected.length === bss.length ? "Drop booking" : rejected.length === 1 ? "Drop time slot" : "Drop these time slots"}
           </Btn>
         </>}>
-        {fmtPrice(held)} stays on hold. Move {rejected.length === 1 ? "it" : "them"} to another time slot or drop {rejected.length === 1 ? "it" : "them"} to get the money back. Anything left is dropped automatically 48 hours after it was turned down.
+        {fmtPrice(held)} stays on hold. Move {rejected.length === 1 ? "it" : "them"} to another time slot or drop {rejected.length === 1 ? "it" : "them"} to get the money back. Anything left is dropped automatically once the answer window closes, at the end of the second day after you sent the request.
       </Banner>
     );
   } else if (status === "withdrawn") {
@@ -164,7 +164,7 @@ export function AdvertiserBookingView({
   else if (status === "scheduled") moneyRows.push(["Paid when it plays", fmtPrice(total)]);
   else if (status === "playing") {
     const ran = Math.min(1, Math.max(0, daysIn(booking.start_date.slice(0, 10), new Date().toISOString().slice(0, 10), [1, 2, 3, 4, 5, 6, 7]) / Math.max(1, allDays)));
-    moneyRows.push(["Spent so far", fmtPrice(total * ran)], ["Still to play", fmtPrice(total * (1 - ran))]);
+    moneyRows.push(["Spent so far (estimated)", fmtPrice(total * ran)], ["Still to play (estimated)", fmtPrice(total * (1 - ran))]);
   } else if (status === "completed") moneyRows.push(["Spent", fmtPrice(total)]);
   else if (isReturned(status)) moneyRows.push(["Returned", fmtPrice(total)]);
 

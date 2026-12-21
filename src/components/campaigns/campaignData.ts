@@ -1,6 +1,8 @@
 // What /api/campaigns, /api/bookings and /api/campaigns/:id/offers return, plus the date and
 // money math the campaign pages share.
 
+import { cancelledStatus, hasTurnedDownSlot } from "@/components/booking/bookingStatus";
+
 export type CampaignStatus = "draft" | "active" | "paused" | "completed" | "archived";
 
 export type Campaign = {
@@ -152,10 +154,6 @@ export function campaignMoney(budget: number, bookings: Booking[], today = new D
 
 /* ---------- table rows ---------- */
 
-/** Was this booking approved before it ended? Cancelled-after-approval reads "Cancelled", before it "Withdrawn". */
-const wasApproved = (b: Booking) =>
-  b.cancelled_with_fee != null || !!b.accepted_at || !!b.booking_slots?.some(s => s.status === "released" || s.status === "held");
-
 export type RowStatus =
   | "not_approved" | "new_offer" | "pending" | "playing" | "scheduled" | "done"
   | "declined" | "expired" | "withdrawn" | "cancelled";
@@ -182,11 +180,11 @@ export function campaignRows(bookings: Booking[], offers: Offer[], today = new D
     else if (b.status === "expired") rows.ended.push({ kind: "booking", status: "expired", booking: b });
     else if (b.status === "pending") {
       // A turned-down time slot waits for the advertiser to drop or move it.
-      if (b.booking_slots?.some(s => s.status === "rejected")) rows.needs.push({ kind: "booking", status: "not_approved", booking: b });
+      if (hasTurnedDownSlot(b)) rows.needs.push({ kind: "booking", status: "not_approved", booking: b });
       else rows.waiting.push({ kind: "booking", status: "pending", booking: b });
     }
     else if (b.status === "completed") rows.ended.push({ kind: "booking", status: "done", booking: b });
-    else if (b.status === "cancelled") rows.ended.push({ kind: "booking", status: wasApproved(b) ? "cancelled" : "withdrawn", booking: b });
+    else if (b.status === "cancelled") rows.ended.push({ kind: "booking", status: cancelledStatus(b) as "declined" | "cancelled" | "withdrawn", booking: b });
     else if (b.status === "accepted" || b.status === "active") {
       if (daysFrom(parseDay(b.end_date), today) > 0) rows.ended.push({ kind: "booking", status: "done", booking: b });
       else {

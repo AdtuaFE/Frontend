@@ -40,7 +40,7 @@ export function Callout({ tone, title, children, actions }: {
   return (
     <div role={tone === "crit" ? "alert" : "status"}
       className={cn("grid grid-cols-[16px_minmax(0,1fr)] gap-2 rounded-lg p-3", tone === "crit" ? "bg-[#fef3f1]" : "bg-[#fef4e8]")}>
-      <Icon aria-hidden className={cn("mt-0.5 h-4 w-4", tone === "crit" ? "text-[#aa0f16]" : "text-[#7c5003]")} />
+      <span className="flex h-5 items-center"><Icon aria-hidden className={cn("h-4 w-4", tone === "crit" ? "text-[#aa0f16]" : "text-[#7c5003]")} /></span>
       <div className="min-w-0">
         <b className="block text-sm font-medium leading-5 text-[#1a1d25]">{title}</b>
         {children && <div className="mt-1 text-xs leading-4 text-[#4a4d56] [&_p]:m-0">{children}</div>}
@@ -142,6 +142,7 @@ const STATUS_ICON: Record<AdvertiserStatus, typeof Clock> = {
   completed: CircleCheck,
   declined: CircleX,
   withdrawn: CircleX,
+  cancelled: CircleX,
   expired: CircleX,
 };
 
@@ -180,7 +181,7 @@ export function Banner({ tone, icon: Icon, title, children, actions }: {
 }) {
   return (
     <div role="status" className={cn("grid grid-cols-[24px_minmax(0,1fr)] items-start gap-3 rounded-xl p-4", tone === "warning" ? "bg-[#fef4e8]" : "bg-[#f1f2f7]")}>
-      <Icon aria-hidden className={cn("h-6 w-6 p-0.5", tone === "warning" ? "text-[#7c5003]" : "text-[#4a4d56]")} />
+      <span className="grid h-6 w-6 place-items-center"><Icon aria-hidden className={cn("h-5 w-5", tone === "warning" ? "text-[#7c5003]" : "text-[#4a4d56]")} /></span>
       <div className="flex min-w-0 flex-col">
         <h4 className="m-0 text-base font-semibold leading-6 text-[#1a1d25]">{title}</h4>
         {children && <p className="m-0 mt-1 text-sm leading-5 text-[#1a1d25]">{children}</p>}

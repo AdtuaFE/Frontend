@@ -22,7 +22,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { loginAs, BROADCASTER, ADVERTISER } from "./helpers/auth";
-import { seedSpace, seedScreen, seedSlot, seedCampaign, activateCampaign, weekWindow } from "./helpers/seed";
+import { seedSpace, seedActiveScreen, seedSlot, topUpWallet, seedCampaign, activateCampaign, weekWindow } from "./helpers/seed";
 import * as path from "path";
 
 const API = process.env.E2E_API_URL ?? "http://localhost:3000";
@@ -43,7 +43,7 @@ test.describe.serial("Booking lifecycle", () => {
     await loginAs(page, BROADCASTER.email, BROADCASTER.password);
 
     const space = await seedSpace(page, { name: `E2E Booking Space ${Date.now()}` });
-    const screen = await seedScreen(page, space.id);
+    const screen = await seedActiveScreen(page, space.id);
     await seedSlot(page, space.id, screen.id, 1);
     state.spaceName = space.name;
     state.spaceId = space.id;
@@ -62,6 +62,7 @@ test.describe.serial("Booking lifecycle", () => {
 
     // The screen detail page fills in the campaign's dates (from the 3-day notice cutoff on), so
     // the campaign has to run long enough for the seeded slot's weekday to fall inside them.
+    await topUpWallet(page);
     const campaign = await seedCampaign(page, { name: `E2E Booking Campaign ${Date.now()}`, end_date: weekWindow(14)[1] });
     await activateCampaign(page, campaign.id);
     state.campaignId = campaign.id;

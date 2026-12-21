@@ -13,7 +13,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { loginAs, BROADCASTER, ADVERTISER } from "./helpers/auth";
-import { seedSpace, seedScreen, seedSlot, seedCampaign, activateCampaign, weekWindow } from "./helpers/seed";
+import { seedSpace, seedActiveScreen, seedSlot, topUpWallet, seedCampaign, activateCampaign, weekWindow } from "./helpers/seed";
 import * as path from "path";
 
 const API = process.env.E2E_API_URL ?? "http://localhost:3000";
@@ -26,7 +26,7 @@ test.describe.serial("Per-slot booking review and resolve", () => {
     await loginAs(page, BROADCASTER.email, BROADCASTER.password);
 
     const space = await seedSpace(page, { name: `E2E Slot Review Space ${Date.now()}` });
-    const screen = await seedScreen(page, space.id);
+    const screen = await seedActiveScreen(page, space.id);
     // Two different days so both are independently selectable in CreateBookingModal and both
     // occur at least once inside any 7-day booking window.
     await seedSlot(page, space.id, screen.id, 1, { label: "Monday slot" });
@@ -38,6 +38,7 @@ test.describe.serial("Per-slot booking review and resolve", () => {
   test("2. Advertiser books both slots in one request", async ({ page }) => {
     await loginAs(page, ADVERTISER.email, ADVERTISER.password);
     // Long enough that both seeded weekdays fall inside the dates the page fills in from the campaign.
+    await topUpWallet(page);
     const campaign = await seedCampaign(page, { name: `E2E Slot Review Campaign ${Date.now()}`, end_date: weekWindow(14)[1] });
     await activateCampaign(page, campaign.id);
 

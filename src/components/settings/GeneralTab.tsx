@@ -1,13 +1,12 @@
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Check, ImageIcon, Megaphone, Monitor, Plus, Trash2, Upload } from "lucide-react";
-import { Switch } from "@/components/ui/switch";
+import { Check, Megaphone, Monitor, Trash2 } from "lucide-react";
 import { CampaignButton } from "@/components/campaigns/CampaignBits";
 import { useAuth, type User } from "@/context/AuthContext";
 import { api } from "@/lib/api";
 import { getPlanState, isPaid } from "@/lib/plans";
 import { userRoles } from "@/lib/roles";
-import { Field, Pill, Row, RowList, Section, SoonTag } from "./SettingsBits";
+import { Field, Pill, Row, RowList, Section } from "./SettingsBits";
 import { bareInputCn, boxCn } from "./settingsStyles";
 
 /** "Eastern Time, Indianapolis" from the browser's time zone. */
@@ -143,11 +142,7 @@ export function GeneralTab() {
               <span className="text-base font-semibold leading-6 text-[#1a1d25]">{user.first_name} {user.last_name}</span>
               <span className="text-[13px] leading-[18px] text-[#656972]">{roleLabel} · {paid ? "Premium" : "Free plan"}</span>
             </div>
-            <CampaignButton disabled title="Coming soon"><Plus aria-hidden="true" />Upload photo</CampaignButton>
           </div>
-          <p className="flex flex-wrap items-center gap-2 text-xs leading-5 text-[#656972]">
-            PNG or JPG, at least 200 × 200 px. Your initials show until you add one. <SoonTag />
-          </p>
         </div>
       </Section>
 
@@ -167,7 +162,6 @@ export function GeneralTab() {
               {user.email}
               <Pill tone="green" icon={<Check className="size-3.5" aria-hidden="true" />}>Verified</Pill>
             </span>
-            <button type="button" disabled title="Coming soon" className="text-sm font-medium text-[#3a47c2] disabled:cursor-not-allowed disabled:opacity-50">Change email</button>
           </div>
         </div>
         <Field label="Phone (optional)" htmlFor="s-phone" hint="Only used if someone on a booking with you or Adtua support needs to reach you.">
@@ -185,17 +179,6 @@ export function GeneralTab() {
         description={isDual
           ? "One business for both roles. Broadcasters see it on your booking requests. Advertisers see it on your listings and proposals."
           : isAdvertiser ? "Broadcasters see it on your booking requests." : "Advertisers see it on your listings and proposals."}>
-        {isBroadcaster && (
-          <Field label="Business logo">
-            <div className="flex items-center gap-4">
-              <span className="grid size-14 place-items-center rounded-lg border-[0.8px] border-[#e3e5ea] bg-[#f8faff] text-[#656972]"><ImageIcon className="size-5" aria-hidden="true" /></span>
-              <div className="flex flex-col items-start gap-1.5">
-                <CampaignButton disabled title="Coming soon"><Upload aria-hidden="true" />Upload logo</CampaignButton>
-                <span className="flex items-center gap-2 text-xs text-[#656972]">Square PNG or SVG works best. <SoonTag /></span>
-              </div>
-            </div>
-          </Field>
-        )}
         <div className={`grid grid-cols-1 gap-4 ${isBroadcaster ? "sm:grid-cols-2" : ""}`}>
           <Field label="Business name" htmlFor="s-business">
             {text("s-business", business.name, v => setBusiness(b => ({ ...b, name: v })), { placeholder: "Your business name" })}
@@ -207,13 +190,6 @@ export function GeneralTab() {
         {isBroadcaster && (
           <Field label="Website (optional)" htmlFor="s-web">{text("s-web", "", () => {}, { disabled: true, placeholder: "Coming soon" })}</Field>
         )}
-        <label className="flex items-start gap-3">
-          <Switch disabled title="Coming soon" className="mt-0.5" />
-          <span className="flex flex-col">
-            <span className="flex items-center gap-2 text-sm font-medium text-[#1a1d25]">I book ads for other brands <SoonTag /></span>
-            <span className="text-[13px] leading-[18px] text-[#656972]">Turn this on if you're an agency. Broadcasters will see you book on behalf of clients.</span>
-          </span>
-        </label>
         {isBroadcaster && (
           <>
             <Field label="Business address" htmlFor="s-address">

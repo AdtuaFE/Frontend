@@ -292,9 +292,14 @@ const CampaignDetail = () => {
         {/* Campaign details */}
         <div className="rounded-xl border bg-card p-6 grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3">
           <Field label="Objective" value={campaign.objective} />
-          <Field label="Total budget"
-            value={campaign.total_budget != null ? `$${campaign.total_budget.toLocaleString()}` : null} />
-          <Field label="Budget period" value={fmt(campaign.budget_period)} />
+          {/* Broadcasters never see a campaign's budget (backlog #113). */}
+          {isOwner && (
+            <>
+              <Field label="Total budget"
+                value={campaign.total_budget != null ? `$${campaign.total_budget.toLocaleString()}` : null} />
+              <Field label="Budget period" value={fmt(campaign.budget_period)} />
+            </>
+          )}
           <Field label="Start date" value={campaign.start_date} />
           <Field label="End date" value={campaign.end_date} />
           <Field label="Target location" value={campaign.location} />
@@ -425,7 +430,6 @@ const CampaignDetail = () => {
           open={offerModalOpen}
           onOpenChange={setOfferModalOpen}
           campaignId={campaign.id}
-          campaignBudget={campaign.total_budget}
           onSuccess={invalidateOffers}
         />
       )}

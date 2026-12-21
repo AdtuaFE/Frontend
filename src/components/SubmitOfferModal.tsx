@@ -52,13 +52,12 @@ type Props = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   campaignId: number;
-  campaignBudget?: number | null;
   onSuccess?: () => void;
 };
 
 const fmtTime = (t: string) => t.slice(0, 5);
 
-export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudget, onSuccess }: Props) {
+export function SubmitOfferModal({ open, onOpenChange, campaignId, onSuccess }: Props) {
   const [selected, setSelected] = useState<Record<number, SpaceSelection>>({});
   const [slotsMap, setSlotsMap] = useState<Record<number, Slot[]>>({});
   const [screensMap, setScreensMap] = useState<Record<number, Screen[]>>({});
@@ -76,7 +75,6 @@ export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudge
 
   const totalProposed = Object.values(selected).reduce((sum, v) => sum + (Number(v.price) || 0), 0);
   const selectedCount = Object.keys(selected).length;
-  const overBudget = campaignBudget != null && totalProposed > campaignBudget;
 
   const fetchSlots = async (spaceId: number) => {
     if (slotsMap[spaceId] !== undefined || loadingSlots[spaceId]) return;
@@ -195,12 +193,6 @@ export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudge
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-5 pt-1">
-          {campaignBudget != null && (
-            <div className="rounded-lg bg-[#fff3e0] px-4 py-3 text-sm text-[#9a4f00]">
-              Campaign budget: <strong>${campaignBudget.toLocaleString()}</strong>
-            </div>
-          )}
-
           <div className="space-y-2">
             <Label>Select your spaces</Label>
             {activeSpaces.length === 0 ? (
@@ -342,10 +334,7 @@ export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudge
               <span className="text-muted-foreground">
                 {selectedCount} space{selectedCount > 1 ? "s" : ""} · Total proposed
               </span>
-              <span className={overBudget ? "text-red-600 font-medium" : "font-medium"}>
-                ${totalProposed.toLocaleString()}
-                {overBudget && <span className="ml-1.5 text-xs">exceeds budget</span>}
-              </span>
+              <span className="font-medium">${totalProposed.toLocaleString()}</span>
             </div>
           )}
 

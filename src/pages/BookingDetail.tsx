@@ -190,7 +190,7 @@ function AssetCard({
         {isImage ? (
           <img src={asset.signed_url} alt="" className="w-full h-full object-cover" />
         ) : isVideo ? (
-          <video src={asset.signed_url} className="w-full h-full" controls preload="metadata" />
+          <video src={asset.signed_url} className="w-full h-full" controls muted preload="metadata" />
         ) : (
           <div className="flex flex-col items-center gap-2 text-muted-foreground">
             <Film className="h-10 w-10" />

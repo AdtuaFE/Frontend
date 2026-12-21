@@ -67,6 +67,7 @@ export function CreativePicker({ id, value, onChange, error }: {
           <Upload className="size-5 text-muted-foreground" aria-hidden="true" />
           <span className="text-sm font-medium">{reading ? "Reading your video…" : "Choose your ad"}</span>
           <span className="text-xs text-muted-foreground">JPEG, PNG, WebP, GIF, MP4 or MOV · up to 100 MB</span>
+          <span className="text-xs text-muted-foreground">Ads play without sound. Use captions.</span>
         </button>
       )}
       {shownError

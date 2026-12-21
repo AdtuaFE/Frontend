@@ -170,9 +170,10 @@ function Player({ deviceId }: { deviceId: string }) {
           src={url}
           className="w-full h-full object-contain"
           autoPlay
+          // Venue screens play silent (decided Dec 14, #112). Unmuting after autoplay lets the
+          // browser block or pause the video, so it stays muted.
           muted
           playsInline
-          onPlay={e => { (e.target as HTMLVideoElement).muted = false; }}
           onEnded={async () => {
             if (!is_default && booking_id && asset_id && slot_id) {
               await reportPlayed(deviceId, booking_id, asset_id, slot_id, duration);

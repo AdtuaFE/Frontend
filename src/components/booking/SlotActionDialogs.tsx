@@ -66,7 +66,7 @@ export function PauseAdsDialog({ open, onOpenChange, bookingId, screenTitle, gro
           { icon: CirclePause, text: "Your ad stops playing in this time slot from the next play." },
           { icon: Lock, text: "The slot stays reserved for you. Nobody else can book it." },
           { icon: CreditCard, text: `You keep paying ${fmtPrice(group.dayPrice)} a day while ads are paused.` },
-          { icon: CirclePlay, text: "Resume any time." },
+          { icon: CirclePlay, text: "Resume any time before the booking ends." },
         ]} />
       </DialogSection>
       <DialogSection>

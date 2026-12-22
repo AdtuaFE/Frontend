@@ -44,9 +44,9 @@ describe("creativeError", () => {
 });
 
 describe("campaignAsset helpers", () => {
-  it("falls back to storage filename or id when original_name is missing", () => {
-    expect(campaignAssetLabel({ id: 1, original_name: "spring.mp4", storage_path: "campaigns/1/abc.mp4" })).toBe("spring.mp4");
-    expect(campaignAssetLabel({ id: 2, original_name: null, storage_path: "campaigns/1/abc.mp4" })).toBe("abc.mp4");
+  it("falls back to id when original_name is missing", () => {
+    expect(campaignAssetLabel({ id: 1, original_name: "spring.mp4" })).toBe("spring.mp4");
+    expect(campaignAssetLabel({ id: 2, original_name: null })).toBe("Ad #2");
   });
 
   it("derives spot count from video duration and keeps images at 1 spot", () => {
@@ -66,7 +66,6 @@ describe("campaignAsset helpers", () => {
     const a: CampaignAsset = {
       id: 1,
       campaign_id: 7,
-      storage_path: "campaigns/7/a.png",
       mime_type: "image/png",
       duration_seconds: 15,
       original_name: "a.png",

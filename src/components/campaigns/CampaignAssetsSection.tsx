@@ -35,6 +35,10 @@ export function CampaignAssetsSection({ campaign }: { campaign: Campaign }) {
   const { data: assets = [], isLoading, isError } = useQuery<CampaignAsset[]>({
     queryKey: ["campaign-assets", campaign.id],
     queryFn: () => api.get<CampaignAsset[]>(`/api/campaigns/${campaign.id}/assets`),
+    // Refresh before signed URLs expire (1 hour TTL).
+    staleTime: 45 * 60 * 1000,
+    refetchInterval: 45 * 60 * 1000,
+    refetchOnWindowFocus: true,
   });
 
   const handleUpload = async (file: File | undefined) => {
@@ -100,9 +104,11 @@ export function CampaignAssetsSection({ campaign }: { campaign: Campaign }) {
       ) : assets.length === 0 ? (
         <div className="flex w-full flex-col items-center gap-3 rounded-xl border-[0.8px] border-border-default bg-white px-6 py-8 text-center">
           <div className="flex max-w-[420px] flex-col gap-1">
-            <h3 className="text-sm font-semibold text-text-primary">No ads uploaded yet</h3>
+            <h3 className="text-sm font-semibold text-text-primary">{canModify ? "No ads uploaded yet" : "No ads"}</h3>
             <p className="text-sm leading-5 text-text-tertiary">
-              Upload an ad once here to reuse it when booking screens or accepting offers.
+              {canModify
+                ? "Upload an ad once here to reuse it when booking screens or accepting offers."
+                : "No ads were saved to this campaign."}
             </p>
           </div>
           {canModify && (

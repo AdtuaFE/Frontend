@@ -3,7 +3,7 @@
 export type CampaignAsset = {
   id: number;
   campaign_id: number;
-  storage_path: string;
+  storage_path?: string;
   mime_type: string;
   duration_seconds: number;
   original_name: string | null;
@@ -31,8 +31,8 @@ export function spotsFor(seconds: number): number {
 export const isVideoFile = (file: File) => file.type.startsWith("video/");
 export const isVideoMime = (mimeType: string) => mimeType.startsWith("video/");
 
-export function campaignAssetLabel(asset: Pick<CampaignAsset, "id" | "original_name" | "storage_path">): string {
-  return asset.original_name || asset.storage_path.split("/").pop() || `Ad #${asset.id}`;
+export function campaignAssetLabel(asset: Pick<CampaignAsset, "id" | "original_name">): string {
+  return asset.original_name || `Ad #${asset.id}`;
 }
 
 export function campaignAssetMeta(asset: Pick<CampaignAsset, "mime_type" | "duration_seconds">): {

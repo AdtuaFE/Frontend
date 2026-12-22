@@ -16,7 +16,6 @@ import { CreativePicker } from "./CreativePicker";
 const sampleAsset: CampaignAsset = {
   id: 11,
   campaign_id: 5,
-  storage_path: "campaigns/5/hero.png",
   mime_type: "image/png",
   duration_seconds: 15,
   original_name: "hero.png",

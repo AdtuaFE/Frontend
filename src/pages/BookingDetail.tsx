@@ -167,6 +167,7 @@ function AssetCard({
   viewer,
   canArchive,
   canReactivate,
+  reactivateTitle,
   canDelete,
   actioning,
   onArchive,
@@ -179,6 +180,7 @@ function AssetCard({
   viewer: "advertiser" | "broadcaster" | "other";
   canArchive: boolean;
   canReactivate: boolean;
+  reactivateTitle: string;
   canDelete: boolean;
   actioning: boolean;
   onArchive: () => void;
@@ -218,7 +220,7 @@ function AssetCard({
         {viewer === "advertiser" && asset.status === "archived" && (canReactivate || canDelete) && (
           <div className="flex items-center gap-0.5">
             {canReactivate && (
-              <Button size="icon" variant="ghost" className={iconCn} disabled={actioning} onClick={onActivate} title="Make active">
+              <Button size="icon" variant="ghost" className={iconCn} disabled={actioning} onClick={onActivate} title={reactivateTitle} aria-label={reactivateTitle}>
                 <RefreshCw className="h-3.5 w-3.5" />
               </Button>
             )}
@@ -466,6 +468,7 @@ const BookingDetail = () => {
     try {
       const uploaded = await api.postMultipart<Asset>(`/api/bookings/${booking.id}/assets`, fd);
       await invalidateAssets();
+      void queryClient.invalidateQueries({ queryKey: ["campaign-assets", booking.campaign_id] });
       // On an accepted booking a new ad waits for the broadcaster; the current one keeps playing.
       if (uploaded.status === "pending_review") {
         toast.success("New ad sent for review", { description: "Your current ad keeps playing until the broadcaster approves it." });
@@ -497,9 +500,13 @@ const BookingDetail = () => {
     if (!booking) return;
     setAssetActioning(assetId);
     try {
-      await api.patch(`/api/bookings/${booking.id}/assets/${assetId}/activate`);
+      const updated = await api.patch<Asset>(`/api/bookings/${booking.id}/assets/${assetId}/activate`);
       await invalidateAssets();
-      toast.success("Asset activated");
+      if (updated.status === "pending_review") {
+        toast.success("Sent for review", { description: "Your current ad keeps playing until the broadcaster approves it." });
+      } else {
+        toast.success("Asset activated");
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Action failed");
     } finally {
@@ -692,7 +699,8 @@ const BookingDetail = () => {
                   asset={asset}
                   viewer={isBookingBroadcaster ? "broadcaster" : isBookingAdvertiser ? "advertiser" : "other"}
                   canArchive={canArchiveActive}
-                  canReactivate={canSwapCreative}
+                  canReactivate={canSwapCreative && !(isLive && pendingSwap)}
+                  reactivateTitle={isLive ? "Switch back (needs approval)" : "Make active"}
                   canDelete={canSwapCreative && !!activeAsset}
                   actioning={assetActioning === asset.id}
                   onArchive={() => handleArchive(asset.id)}

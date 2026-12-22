@@ -42,6 +42,10 @@ export function CreativePicker({ id, campaignId, value, onChange, error }: {
     queryKey: ["campaign-assets", campaignId],
     queryFn: () => api.get<CampaignAsset[]>(`/api/campaigns/${campaignId}/assets`),
     enabled: !!campaignId,
+    // Refresh before signed URLs expire (1 hour TTL).
+    staleTime: 45 * 60 * 1000,
+    refetchInterval: 45 * 60 * 1000,
+    refetchOnWindowFocus: true,
   });
 
   useEffect(() => {

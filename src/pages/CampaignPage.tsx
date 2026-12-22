@@ -271,7 +271,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
   const note = !hasRows
     ? "Requests hold money from your wallet until the broadcaster answers."
     : isPublic
-      ? `Offers from broadcasters can't go over ${fmtCampaignMoney(money.left)}.`
+      ? `Budget left: ${fmtCampaignMoney(money.left)}. Offers can still come in above it, and you choose which to accept.`
       : `Budget left: ${fmtCampaignMoney(money.left)}. It's a planning guide; your wallet is the real limit.`;
   const outOfBudget = budget > 0 && money.left <= 0 && (campaign.status === "active" || campaign.status === "paused");
 
@@ -320,7 +320,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
         {outOfBudget && (
           <Alert tone="warning" title="You've used this campaign's whole budget"
             action={<div><CampaignButton onClick={editCampaign}>Edit budget</CampaignButton></div>}>
-            Broadcasters can't send new offers until there's budget left. Raise it to book more screens.
+            Offers can still come in, and you choose which to accept. Raise the budget if you plan to book more screens.
           </Alert>
         )}
 

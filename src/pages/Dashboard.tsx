@@ -13,6 +13,7 @@ import { BusinessProfileModal } from "@/components/BusinessProfileModal";
 import { CreateBookingModal, type SpaceInfo } from "@/components/CreateBookingModal";
 import { SpaceMap, type MapSpace } from "@/components/SpaceMap";
 import { WelcomeScreen } from "@/components/WelcomeScreen";
+import { NeedsYourAction } from "@/components/NeedsYourAction";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -294,6 +295,9 @@ function ListView({
 
   return (
     <div className="max-w-6xl mx-auto space-y-10">
+      {/* What only this user can resolve comes first. */}
+      <NeedsYourAction showRole={isAdvertiser && isBroadcaster} />
+
       {/* Onboarding checklist */}
       {!allChecklistDone && (
         <div>

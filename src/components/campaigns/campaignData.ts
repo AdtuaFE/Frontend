@@ -1,6 +1,8 @@
 // What /api/campaigns, /api/bookings and /api/campaigns/:id/offers return, plus the date and
 // money math the campaign pages share.
 
+import { cancelledStatus, hasTurnedDownSlot } from "@/components/booking/bookingStatus";
+
 export type CampaignStatus = "draft" | "active" | "paused" | "completed" | "archived";
 
 export type Campaign = {
@@ -37,7 +39,11 @@ export type Booking = {
   end_date: string;
   total_price: number | string;
   created_at?: string;
-  booking_slots?: { id?: number; slot_id: number; daily_playbacks_allocated: number; status?: string }[];
+  /** Set when the advertiser accepted (backend #42). */
+  accepted_at?: string | null;
+  /** Set (true or false) only when a booking is cancelled after approval (backend #42). */
+  cancelled_with_fee?: boolean | null;
+  booking_slots?: { id?: number; slot_id: number; daily_playbacks_allocated: number; play_count?: number | null; status?: string }[];
 };
 
 /** The list endpoint returns the offer row only; which spaces and slots it covers isn't included. */
@@ -148,7 +154,9 @@ export function campaignMoney(budget: number, bookings: Booking[], today = new D
 
 /* ---------- table rows ---------- */
 
-export type RowStatus = "new_offer" | "pending" | "playing" | "scheduled" | "done" | "declined" | "expired";
+export type RowStatus =
+  | "not_approved" | "new_offer" | "pending" | "playing" | "scheduled" | "done"
+  | "declined" | "expired" | "withdrawn" | "cancelled";
 
 export type CampaignRow =
   | { kind: "booking"; status: RowStatus; booking: Booking }
@@ -158,8 +166,9 @@ export type CampaignRows = { needs: CampaignRow[]; waiting: CampaignRow[]; booke
 
 /**
  * Groups a campaign's bookings and offers the way its table does. "Action required" holds offers
- * to answer; "Ended" holds completed, declined and expired bookings. Cancelled bookings and
- * answered offers drop out (an accepted offer shows up as its booking).
+ * to answer and requests with a time slot the broadcaster turned down (drop or move it);
+ * "Ended" holds completed, declined, expired, withdrawn and cancelled bookings. Answered offers
+ * drop out (an accepted offer shows up as its booking). Playing and Completed come from the dates.
  */
 export function campaignRows(bookings: Booking[], offers: Offer[], today = new Date()): CampaignRows {
   const rows: CampaignRows = { needs: [], waiting: [], booked: [], ended: [] };
@@ -169,11 +178,19 @@ export function campaignRows(bookings: Booking[], offers: Offer[], today = new D
   for (const b of bookings) {
     if (b.status === "rejected") rows.ended.push({ kind: "booking", status: "declined", booking: b });
     else if (b.status === "expired") rows.ended.push({ kind: "booking", status: "expired", booking: b });
-    else if (b.status === "pending") rows.waiting.push({ kind: "booking", status: "pending", booking: b });
+    else if (b.status === "pending") {
+      // A turned-down time slot waits for the advertiser to drop or move it.
+      if (hasTurnedDownSlot(b)) rows.needs.push({ kind: "booking", status: "not_approved", booking: b });
+      else rows.waiting.push({ kind: "booking", status: "pending", booking: b });
+    }
     else if (b.status === "completed") rows.ended.push({ kind: "booking", status: "done", booking: b });
+    else if (b.status === "cancelled") rows.ended.push({ kind: "booking", status: cancelledStatus(b) as "declined" | "cancelled" | "withdrawn", booking: b });
     else if (b.status === "accepted" || b.status === "active") {
-      const started = daysFrom(parseDay(b.start_date), today) >= 0;
-      rows.booked.push({ kind: "booking", status: started ? "playing" : "scheduled", booking: b });
+      if (daysFrom(parseDay(b.end_date), today) > 0) rows.ended.push({ kind: "booking", status: "done", booking: b });
+      else {
+        const started = daysFrom(parseDay(b.start_date), today) >= 0;
+        rows.booked.push({ kind: "booking", status: started ? "playing" : "scheduled", booking: b });
+      }
     }
   }
   return rows;

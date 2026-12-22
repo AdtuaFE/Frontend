@@ -273,7 +273,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
     ? "Requests hold money from your wallet until the broadcaster answers."
     : isPublic
       ? `Offers from broadcasters can't go over ${fmtCampaignMoney(money.left)}.`
-      : `New requests can't go over ${fmtCampaignMoney(money.left)}.`;
+      : `Budget left: ${fmtCampaignMoney(money.left)}. It's a planning guide; your wallet is the real limit.`;
   const outOfBudget = budget > 0 && money.left <= 0 && (campaign.status === "active" || campaign.status === "paused");
 
   return (

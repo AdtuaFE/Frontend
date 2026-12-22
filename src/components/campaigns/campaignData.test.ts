@@ -60,14 +60,17 @@ describe("campaignRows", () => {
         booking(5, { status: "completed" }),
         booking(6, { status: "cancelled" }),
         booking(7, { status: "expired" }),
+        booking(8, { status: "accepted", start_date: "2026-09-01", end_date: "2026-09-30" }),
+        booking(9, { status: "pending", booking_slots: [{ slot_id: 1, daily_playbacks_allocated: 4, status: "rejected" }] }),
+        booking(13, { status: "cancelled", cancelled_with_fee: false }),
       ],
       [offer(10, "pending"), offer(11, "accepted"), offer(12, "rejected")],
       day("2026-10-10"),
     );
-    expect(rows.needs.map(r => r.status)).toEqual(["new_offer"]);
     expect(rows.waiting.map(r => r.status)).toEqual(["pending"]);
+    expect(rows.needs.map(r => r.status)).toEqual(["new_offer", "not_approved"]);
     expect(rows.booked.map(r => r.status)).toEqual(["playing", "scheduled"]);
-    expect(rows.ended.map(r => r.status)).toEqual(["declined", "done", "expired"]);
+    expect(rows.ended.map(r => r.status)).toEqual(["declined", "done", "withdrawn", "expired", "done", "cancelled"]);
   });
 });
 

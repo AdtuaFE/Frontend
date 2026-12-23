@@ -21,6 +21,7 @@ import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
 import CampaignDetail from "@/pages/CampaignDetail";
 import { OfferDialog } from "@/components/campaigns/OfferDialog";
+import { CampaignAssetsSection } from "@/components/campaigns/CampaignAssetsSection";
 import { useBookingPlaces } from "@/components/campaigns/useBookingPlaces";
 
 /** Owners get the campaign page; broadcasters looking at a public campaign keep the offer view. */
@@ -330,12 +331,16 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
         </section>
 
         <div className="grid w-full grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <section className="flex min-w-0 flex-col gap-3">
-            <h2 className="text-base font-semibold leading-6 text-text-primary">Bookings</h2>
-            {hasRows
-              ? <RowsTable campaign={campaign} rows={rows} place={place} onOpen={row => (row.kind === "offer" ? setOpenOffer(row.offer) : navigate(`/bookings/${row.booking.id}`))} />
-              : <NoBookings onFind={findScreens} />}
-          </section>
+          <div className="flex min-w-0 flex-col gap-8">
+            <section className="flex min-w-0 flex-col gap-3">
+              <h2 className="text-base font-semibold leading-6 text-text-primary">Bookings</h2>
+              {hasRows
+                ? <RowsTable campaign={campaign} rows={rows} place={place} onOpen={row => (row.kind === "offer" ? setOpenOffer(row.offer) : navigate(`/bookings/${row.booking.id}`))} />
+                : <NoBookings onFind={findScreens} />}
+            </section>
+
+            <CampaignAssetsSection campaign={campaign} />
+          </div>
 
           <aside className="flex flex-col gap-5 self-start rounded-xl bg-surface-subtle p-5">
             <h2 className="text-base font-semibold leading-6 text-text-primary">Details</h2>

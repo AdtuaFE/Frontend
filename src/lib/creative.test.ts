@@ -1,5 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { creativeError, spotsFor } from "./creative";
+import {
+  campaignAssetLabel,
+  campaignAssetMeta,
+  creativeError,
+  spotsFor,
+  togglePoolCreative,
+  type CampaignAsset,
+} from "./creative";
 
 describe("spotsFor", () => {
   it("uses one spot for anything up to 15 seconds", () => {
@@ -33,5 +40,43 @@ describe("creativeError", () => {
     const big = file("image/png");
     Object.defineProperty(big, "size", { value: 100 * 1024 * 1024 + 1 });
     expect(creativeError(big)).toMatch(/100 MB/);
+  });
+});
+
+describe("campaignAsset helpers", () => {
+  it("falls back to id when original_name is missing", () => {
+    expect(campaignAssetLabel({ id: 1, original_name: "spring.mp4" })).toBe("spring.mp4");
+    expect(campaignAssetLabel({ id: 2, original_name: null })).toBe("Ad #2");
+  });
+
+  it("derives spot count from video duration and keeps images at 1 spot", () => {
+    expect(campaignAssetMeta({ mime_type: "video/mp4", duration_seconds: 20 })).toEqual({
+      seconds: 20,
+      video: true,
+      spots: 2,
+    });
+    expect(campaignAssetMeta({ mime_type: "image/png", duration_seconds: 20 })).toEqual({
+      seconds: 15,
+      video: false,
+      spots: 1,
+    });
+  });
+
+  it("toggles an already-selected pool creative off and switches between creatives", () => {
+    const a: CampaignAsset = {
+      id: 1,
+      campaign_id: 7,
+      mime_type: "image/png",
+      duration_seconds: 15,
+      original_name: "a.png",
+      signed_url: null,
+      created_at: "2026-12-14T00:00:00Z",
+    };
+    const b: CampaignAsset = { ...a, id: 2, mime_type: "video/mp4", duration_seconds: 20, original_name: "b.mp4" };
+
+    const pickedA = togglePoolCreative(null, a);
+    expect(pickedA).toEqual({ kind: "pool", asset: a, seconds: 15, video: false });
+    expect(togglePoolCreative(pickedA, a)).toBeNull();
+    expect(togglePoolCreative(pickedA, b)).toEqual({ kind: "pool", asset: b, seconds: 20, video: true });
   });
 });

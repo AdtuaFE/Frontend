@@ -23,9 +23,9 @@ async function createCampaign(
 ): Promise<void> {
   await navItem(page, "Campaigns").click();
   await page.waitForURL(/\/campaigns$/);
-  // The list page shows "New campaign" once there's at least one campaign, or
-  // "Create your first campaign" on the empty state — either gets to the same form.
-  await page.getByRole("button", { name: /new campaign|create your first campaign/i }).click();
+  // The list page shows "Create campaign" once there's at least one campaign, or
+  // "Create your first campaign" on the empty state (older builds said "New campaign").
+  await page.getByRole("button", { name: /create campaign|new campaign|create your first campaign/i }).click();
   await page.waitForURL(/\/campaigns\/new/);
 
   await page.getByLabel(/campaign name/i).fill(name);

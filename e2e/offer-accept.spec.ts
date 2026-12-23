@@ -13,7 +13,7 @@
  */
 import { test, expect } from "@playwright/test";
 import { loginAs, BROADCASTER, ADVERTISER } from "./helpers/auth";
-import { seedSpace, seedScreen, seedSlot, seedCampaign, activateCampaign } from "./helpers/seed";
+import { seedSpace, seedActiveScreen, seedSlot, seedCampaign, activateCampaign } from "./helpers/seed";
 import * as path from "path";
 
 const API = process.env.E2E_API_URL ?? "http://localhost:3000";
@@ -33,7 +33,7 @@ test.describe.serial("Campaign offer accept flow", () => {
   test("2. Broadcaster submits an offer against their own space's slot", async ({ page }) => {
     await loginAs(page, BROADCASTER.email, BROADCASTER.password);
     const space = await seedSpace(page, { name: `E2E Offer Space ${Date.now()}` });
-    const screen = await seedScreen(page, space.id);
+    const screen = await seedActiveScreen(page, space.id);
     await seedSlot(page, space.id, screen.id, 1, { daily_capacity_playbacks: 100, total_price: 80 });
     state.spaceName = space.name;
 

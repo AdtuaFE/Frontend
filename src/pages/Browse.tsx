@@ -240,7 +240,7 @@ const Browse = () => {
             <TriangleAlert aria-hidden className="h-6 w-6 p-0.5 text-[#7c5003]" />
             <div className="flex flex-col">
               <h4 className="m-0 text-base font-semibold leading-6">{campaign.name} has no budget left</h4>
-              <p className="m-0 mt-1 text-sm leading-5">Prices still show. Edit the budget to send requests from this campaign.</p>
+              <p className="m-0 mt-1 text-sm leading-5">You can still send requests. The budget is a planning guide; your wallet is the real limit.</p>
               <div className="mt-3">
                 <Link to={`/campaigns/${campaign.id}/edit`}
                   className="inline-flex h-8 items-center rounded-lg border border-[#d2d4d9] bg-white px-3 text-xs font-medium leading-4 hover:bg-[#f8faff]">

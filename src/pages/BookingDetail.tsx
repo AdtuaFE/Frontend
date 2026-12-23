@@ -782,6 +782,7 @@ const BookingDetail = () => {
           onUpload={() => fileInputRef.current?.click()}
           uploading={uploading}
           uploadBlocked={uploadBlockedTitle}
+          adMissing={adMissing}
           adsSection={<section className={`${cardCn} flex flex-col gap-4 p-6`}>{assetsBlock}</section>}
           reviewsSection={booking.status === "completed" ? <section className={`${cardCn} p-6`}>{reviewsBlock}</section> : null}
         />
@@ -873,6 +874,12 @@ const BookingDetail = () => {
             <p className="text-sm text-muted-foreground mb-4">
               Approve the slots you can run and turn down the ones you can't. The booking is accepted once every slot is approved.
             </p>
+            {adMissing && (
+              <p className="mb-4 flex gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                Waiting for the advertiser's ad: the last approval opens up once they add one. You can still turn slots down.
+              </p>
+            )}
             <div className="divide-y rounded-lg border">
               {bookingSlots.map(bs => {
                 const status = SLOT_STATUS[bs.status];
@@ -956,6 +963,12 @@ const BookingDetail = () => {
             <p className="text-sm text-muted-foreground mb-4">
               An advertiser has requested to book your space. Accept or reject this booking.
             </p>
+            {adMissing && (
+              <p className="mb-4 flex gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                Waiting for the advertiser's ad: you can accept once they add one. You can still reject it.
+              </p>
+            )}
             <div className="flex gap-3">
               <Button
                 variant="outline" disabled={bookingActioning}

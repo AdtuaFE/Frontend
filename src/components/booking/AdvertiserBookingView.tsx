@@ -64,7 +64,7 @@ const fmtWhen = (iso: string) =>
  */
 export function AdvertiserBookingView({
   booking, campaign, space, image, slots, screens, ad, onWithdraw, withdrawing, onDrop, onMove, slotBusy,
-  onUpload, uploading, uploadBlocked, adsSection, reviewsSection,
+  onUpload, uploading, uploadBlocked, adsSection, reviewsSection, adMissing,
 }: {
   booking: ViewBooking;
   campaign: { id: number; name: string } | undefined;
@@ -82,6 +82,8 @@ export function AdvertiserBookingView({
   uploading: boolean;
   uploadBlocked?: string;
   adsSection: ReactNode;
+  /** The request has ads but none is active, so the broadcaster can't approve it until one is added. */
+  adMissing?: boolean;
   reviewsSection: ReactNode;
 }) {
   const [confirmWithdraw, setConfirmWithdraw] = useState(false);
@@ -130,7 +132,18 @@ export function AdvertiserBookingView({
       Find similar screens
     </Link>
   );
-  if (status === "waiting") {
+  if (status === "waiting" && adMissing) {
+    // Its only ad was archived: the request is waiting on the advertiser now, not the broadcaster.
+    banner = (
+      <Banner tone="warning" icon={TriangleAlert} title={`Add an ad so ${name} can approve this request`}
+        actions={<>
+          <Btn size="sm" disabled={uploading || !!uploadBlocked} onClick={onUpload}><Upload aria-hidden />Add ad</Btn>
+          <Btn size="sm" disabled={withdrawing} onClick={() => setConfirmWithdraw(true)}>Withdraw request</Btn>
+        </>}>
+        Your ad was taken off this request. Upload a new one, or make an earlier one active again under Creative assets. {name} has until the end of {fmtDay(deadline)} to answer.
+      </Banner>
+    );
+  } else if (status === "waiting") {
     banner = (
       <Banner tone="warning" icon={Clock} title={`${name} has until the end of ${fmtDay(deadline)} to answer`}
         actions={<Btn size="sm" disabled={withdrawing} onClick={() => setConfirmWithdraw(true)}>Withdraw request</Btn>}>

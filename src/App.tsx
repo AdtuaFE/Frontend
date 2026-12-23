@@ -15,6 +15,7 @@ import ResetPassword from "./pages/ResetPassword";
 import Dashboard from "./pages/Dashboard";
 import Browse from "./pages/Browse";
 import MySpaces from "./pages/MySpaces";
+import Earnings from "./pages/Earnings";
 import AddSpace from "./pages/AddSpace";
 import AddScreen from "./pages/AddScreen";
 import Campaigns from "./pages/Campaigns";
@@ -51,6 +52,7 @@ const App = () => (
             <Route path="/dashboard" element={<ProtectedRoute><Dashboard /></ProtectedRoute>} />
             <Route path="/browse" element={<ProtectedRoute><Browse /></ProtectedRoute>} />
             <Route path="/spaces" element={<ProtectedRoute requiredRole="broadcaster"><MySpaces /></ProtectedRoute>} />
+            <Route path="/earnings" element={<ProtectedRoute requiredRole="broadcaster"><Earnings /></ProtectedRoute>} />
             <Route path="/campaigns/new" element={<ProtectedRoute requiredRole="advertiser"><CampaignForm /></ProtectedRoute>} />
             <Route path="/campaigns/:id/edit" element={<ProtectedRoute requiredRole="advertiser"><CampaignForm /></ProtectedRoute>} />
             <Route path="/campaigns/:id" element={<ProtectedRoute><CampaignRoute /></ProtectedRoute>} />

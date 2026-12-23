@@ -1,6 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import {
-  House, Compass, Megaphone, MonitorCheck, Store, FileCheck,
+  House, Compass, Megaphone, MonitorCheck, Store, FileCheck, Wallet,
   Search, Settings, Bell, PanelLeftOpen, PanelLeftClose, ChevronDown, X,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
@@ -13,7 +13,7 @@ import { useBilling } from "@/lib/billing";
 import { userRoles } from "@/lib/roles";
 import logo from "@/assets/adtua-logo.svg";
 
-export type NavKey = "home" | "browse" | "spaces" | "campaigns" | "marketplace" | "bookings" | "settings";
+export type NavKey = "home" | "browse" | "spaces" | "campaigns" | "marketplace" | "earnings" | "bookings" | "settings";
 
 type Props = {
   children: ReactNode;
@@ -34,6 +34,7 @@ const ADVERTISER_ITEMS: NavItem[] = [
 const BROADCASTER_ITEMS: NavItem[] = [
   { key: "spaces", label: "My Spaces", icon: MonitorCheck, to: "/spaces" },
   { key: "marketplace", label: "Marketplace", icon: Store, to: "/campaigns/marketplace" },
+  { key: "earnings", label: "Earnings", icon: Wallet, to: "/earnings" },
 ];
 const HOME_ITEM: NavItem = { key: "home", label: "Dashboard", icon: House, to: "/dashboard" };
 const TAIL_ITEMS: NavItem[] = [

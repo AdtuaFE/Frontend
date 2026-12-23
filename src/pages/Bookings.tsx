@@ -1,4 +1,5 @@
-import { useNavigate } from "react-router-dom";
+import { useCallback, useEffect } from "react";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent } from "@/components/ui/card";
@@ -6,6 +7,7 @@ import { useAuth } from "@/context/AuthContext";
 import { userRoles } from "@/lib/roles";
 import { api } from "@/lib/api";
 import { BroadcasterBookings, type BroadcasterBooking } from "@/components/booking/BroadcasterBookings";
+import { openParam, splitBookings } from "@/components/booking/bookingsSplit";
 
 type Booking = {
   id: number;
@@ -43,12 +45,27 @@ const Bookings = () => {
     enabled: isAdvertiser || isBroadcaster,
   });
 
-  const advertiserBookings = isAdvertiser
-    ? bookings.filter(b => b.broadcaster_id !== user?.id)
-    : [];
-  const broadcasterBookings = isBroadcaster
-    ? bookings.filter(b => b.broadcaster_id === user?.id)
-    : [];
+  // Your own campaigns, to tag a self-booking on your own screen.
+  const { data: myCampaigns = [] } = useQuery<{ id: number }[]>({
+    queryKey: ["campaigns"],
+    queryFn: () => api.get<{ id: number }[]>("/api/campaigns"),
+    enabled: isDual,
+  });
+  // Having both roles doesn't change who owns a screen: requests on your screens get the owner view.
+  const { owner, mine, selfIds } = splitBookings(bookings, user?.id, { isAdvertiser, isBroadcaster }, myCampaigns.map(c => c.id));
+  const advertiserBookings = mine ?? [];
+
+  // /bookings?open=<id> opens that request (its review sheet when it's waiting on you).
+  const [params, setParams] = useSearchParams();
+  const openId = openParam(params.get("open"));
+  const clearOpen = useCallback(
+    () => setParams(p => { const next = new URLSearchParams(p); next.delete("open"); return next; }, { replace: true }),
+    [setParams],
+  );
+  useEffect(() => {
+    // No owner view (advertisers only): the booking page is where the request lives.
+    if (openId != null && !isLoading && !isBroadcaster) navigate(`/bookings/${openId}`, { replace: true });
+  }, [openId, isLoading, isBroadcaster, navigate]);
 
   if (isLoading) {
     return (
@@ -60,13 +77,20 @@ const Bookings = () => {
     );
   }
 
-  // Broadcasters get the requests view: what's waiting on them, approved and past.
+  const ownerView = (dual: boolean) => (
+    <BroadcasterBookings
+      bookings={(owner ?? []) as unknown as BroadcasterBooking[]}
+      title={dual ? "Requests on your screens" : "Bookings"}
+      titleLevel={dual ? 2 : 1}
+      selfIds={selfIds}
+      openId={openId}
+      onOpened={clearOpen}
+    />
+  );
+
+  // Screen owners get the requests view: what's waiting on them, approved and past.
   if (isBroadcaster && !isAdvertiser) {
-    return (
-      <AppLayout activeNav="bookings">
-        <BroadcasterBookings bookings={broadcasterBookings as unknown as BroadcasterBooking[]} />
-      </AppLayout>
-    );
+    return <AppLayout activeNav="bookings">{ownerView(false)}</AppLayout>;
   }
 
   return (
@@ -77,15 +101,13 @@ const Bookings = () => {
           <p className="mt-1 text-muted-foreground">All your ad space bookings in one place.</p>
         </div>
 
+        {/* Dual-role: requests on your own screens, in the owner view */}
+        {isDual && ownerView(true)}
+
         {/* Advertiser: their outgoing bookings */}
         {isAdvertiser && (
           <section>
-            {isDual && (
-              <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-                My bookings
-                <span className="text-xs font-medium rounded-full px-2.5 py-0.5 bg-blue-100 text-blue-700">advertiser</span>
-              </h2>
-            )}
+            {isDual && <h2 className="text-xl font-semibold leading-7 mb-4">Your bookings</h2>}
             {advertiserBookings.length > 0 ? (
               <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
                 {advertiserBookings.map(b => (
@@ -119,48 +141,6 @@ const Bookings = () => {
           </section>
         )}
 
-        {/* Broadcaster: incoming bookings on their spaces */}
-        {isBroadcaster && (
-          <section>
-            {isDual && (
-              <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-                Incoming bookings
-                <span className="text-xs font-medium rounded-full px-2.5 py-0.5 bg-purple-100 text-purple-700">broadcaster</span>
-              </h2>
-            )}
-            {broadcasterBookings.length > 0 ? (
-              <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
-                {broadcasterBookings.map(b => (
-                  <Card key={b.id} className="cursor-pointer hover:border-[#3a47c2] transition-colors"
-                    onClick={() => navigate(`/bookings/${b.id}`)}>
-                    <CardContent className="pt-5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-xs text-muted-foreground">Booking #{b.id}</p>
-                          <h3 className="font-semibold text-sm mt-0.5">{b.space_name ?? `Space #${b.space_id}`}</h3>
-                          {b.campaign_name && <p className="text-xs text-muted-foreground mt-0.5">{b.campaign_name}</p>}
-                        </div>
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium capitalize ${STATUS_COLORS[b.status] ?? 'bg-muted text-muted-foreground'}`}>
-                          {b.status}
-                        </span>
-                      </div>
-                      <p className="mt-3 text-sm text-muted-foreground">{b.start_date} – {b.end_date}</p>
-                      {b.total_price != null && (
-                        <p className="mt-1 text-sm text-muted-foreground">
-                          Revenue: <span className="font-medium text-foreground">${b.total_price.toLocaleString()}</span>
-                        </p>
-                      )}
-                    </CardContent>
-                  </Card>
-                ))}
-              </div>
-            ) : (
-              <div className="flex items-center justify-center py-16 text-muted-foreground text-sm">
-                No incoming bookings yet.
-              </div>
-            )}
-          </section>
-        )}
       </div>
     </AppLayout>
   );

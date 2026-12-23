@@ -88,7 +88,7 @@ export function ChoosePlanDialog({ role, plan, open, onOpenChange, onSwitchToFre
       blurb: "Earn more from every screen you list.",
       price: `$${p.priceMonthly}`,
       note: displays === "solo" ? "For 1 display" : "For up to 10 displays",
-      features: displays === "solo" ? ["Keep 55% of each booking"] : ["Keep 55% of each booking", "List up to 10 displays"],
+      features: displays === "solo" ? ["Keep 80% of each booking"] : ["Keep 80% of each booking", "List up to 10 displays"],
       href: `/settings/upgrade/broadcaster?tier=${displays}`,
       isCurrent: plan.tier === displays,
     };
@@ -122,7 +122,7 @@ export function ChoosePlanDialog({ role, plan, open, onOpenChange, onSwitchToFre
             price="$0" cta={freeCta} listTitle="What you get"
             features={role === "advertiser"
               ? ["50 impressions a month", "Your ad plays in whichever slot is open", "Book one assigned space"]
-              : ["List your spaces and screens", "Accept booking requests", "Keep 40% of each booking"]} />
+              : ["List your spaces and screens", "Accept booking requests", "Keep 75% of each booking"]} />
           <PlanCard name="Premium" highlighted blurb={premium.blurb} price={premium.price} note={premium.note}
             cta={premiumCta} listTitle="Everything in Free, plus" features={premium.features} />
         </div>

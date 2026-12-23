@@ -8,7 +8,7 @@ import { fmtRange } from "@/components/campaigns/campaignData";
 import { fmtPrice } from "@/components/browse/browseData";
 import type { StatusTone } from "@/components/booking/bookingStatus";
 
-export type ActionType = "request_slot" | "swap_review" | "offer" | "turned_down_slot" | "rejected_ad";
+export type ActionType = "request_slot" | "swap_review" | "offer" | "turned_down_slot" | "rejected_ad" | "missing_ad";
 export type ActionRole = "advertiser" | "broadcaster";
 
 export type ActionItem = {
@@ -36,6 +36,8 @@ export type ActionItem = {
     advertiser_name?: string | null;
     broadcaster_name?: string | null;
     self_booking?: boolean;
+    /** request_slot: the request has ads but none is active, so its last slot can't be approved yet. */
+    waiting_on_ad?: boolean;
     uploaded_at?: string | null;
   };
 };
@@ -95,7 +97,10 @@ export function describeAction(item: ActionItem): { title: string; detail: strin
     case "request_slot":
       return {
         title: c.self_booking ? "Answer your own booking request" : `Answer ${c.advertiser_name || "an advertiser"}'s request`,
-        detail: join([c.space_name, c.screen_label, c.slot_label, dates(c), c.price != null && fmtPrice(c.price)]),
+        detail: join([
+          c.space_name, c.screen_label, c.slot_label, dates(c), c.price != null && fmtPrice(c.price),
+          c.waiting_on_ad && "Waiting for the advertiser's ad",
+        ]),
       };
     case "swap_review":
       return { title: `Review the new ad for ${campaign}`, detail: join([c.space_name, dates(c), "The current ad keeps playing until you decide"]) };
@@ -110,7 +115,12 @@ export function describeAction(item: ActionItem): { title: string; detail: strin
         detail: join([campaign, c.space_name, c.screen_label, c.slot_label, dates(c)]),
       };
     case "rejected_ad":
-      return { title: `Your new ad for ${campaign} wasn't approved`, detail: join([c.space_name, "The current ad keeps playing. Upload another one to replace it"]) };
+      return { title: `Your new ad for ${campaign} wasn't approved`, detail: join([c.space_name, "The current ad keeps playing. Upload or pick another ad to replace it"]) };
+    case "missing_ad":
+      return {
+        title: `Add an ad to your request for ${campaign}`,
+        detail: join([c.space_name, dates(c), "The owner can't approve it until it has an active ad"]),
+      };
     default:
       return { title: "Something needs you", detail: "" };
   }

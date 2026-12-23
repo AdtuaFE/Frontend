@@ -68,6 +68,21 @@ describe("Needs your action", () => {
       .toBe("Drop or move a time slot that wasn't approved");
     expect(describeAction(item({ type: "rejected_ad", context: {} })).title).toBe("Your new ad for your campaign wasn't approved");
   });
+
+  it("asks the advertiser for an ad, and tells the owner the request is waiting for one", () => {
+    const missing = item({ id: "missing_ad:44", type: "missing_ad", role: "advertiser", booking_id: 44,
+      deadline: "2026-12-25T00:00:00.000Z",
+      context: { campaign_name: "Spring launch", space_name: "Main Street Gym", start_date: "2027-03-01", end_date: "2027-03-31" } });
+    expect(describeAction(missing)).toEqual({
+      title: "Add an ad to your request for Spring launch",
+      detail: "Main Street Gym · Mar 1 to Mar 31 · The owner can't approve it until it has an active ad",
+    });
+    expect(actionHref(missing)).toBe("/bookings/44");
+
+    const waiting = { ...response.items[0], context: { ...response.items[0].context, waiting_on_ad: true } };
+    expect(describeAction(waiting).detail).toBe("Main Street Gym · Lobby · Prime · Mar 1 to Mar 31 · $25.00 · Waiting for the advertiser's ad");
+    expect(describeAction(item({ type: "rejected_ad", context: {} })).detail).toBe("The current ad keeps playing. Upload or pick another ad to replace it");
+  });
 });
 
 describe("offer deep link", () => {

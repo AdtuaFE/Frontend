@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, XCircle, CheckCircle, Plus, Upload, Film,
-  Archive, RefreshCw, Trash2, MessageSquare, Star, Clock,
+  Archive, RefreshCw, Trash2, MessageSquare, Star, Clock, AlertCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -24,6 +24,7 @@ import { spotsFor } from "@/lib/creative";
 import { toast } from "sonner";
 import { AdvertiserBookingView } from "@/components/booking/AdvertiserBookingView";
 import { cardCn } from "@/components/booking/bookingUi";
+import { approvalCompletesBooking, missingActiveAd } from "@/components/booking/missingAd";
 
 type SlotStatus = "pending" | "approved" | "rejected" | "dropped" | "rescheduled" | "cancelled";
 
@@ -593,6 +594,9 @@ const BookingDetail = () => {
   const turnedDown = bookingSlots.filter(bs => bs.status === "rejected");
   // A slot holds 15-second spots; with the ad's length known, show them as plays.
   const activeAsset = assets.find(a => a.status === "active");
+  // Its only ad was archived: the approval that would accept it is refused until an ad is active again.
+  const adMissing = booking.status === "pending" && missingActiveAd(assets);
+  const NEEDS_AD_TITLE = "Waiting for the advertiser's ad";
   const spotsPerPlay = activeAsset ? spotsFor(activeAsset.duration_seconds ?? 15) : null;
   const playsOf = (bs: BookingSlot) => (spotsPerPlay ? Math.round(bs.daily_playbacks_allocated / spotsPerPlay) : null);
   const dailyLabel = (bs: BookingSlot) => {
@@ -656,6 +660,16 @@ const BookingDetail = () => {
             onChange={handleFileChange}
           />
 
+          {adMissing && (isBookingAdvertiser || isBookingBroadcaster) && (
+            <div className="flex gap-2.5 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-900">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p>
+                {isBookingAdvertiser
+                  ? "This request has no active ad, so the broadcaster can't approve it. Upload a new ad, or make an earlier one active again."
+                  : "The advertiser's ad was taken off this request. You can approve it once they add one, and you can still turn it down."}
+              </p>
+            </div>
+          )}
           {pendingSwap && (isBookingAdvertiser || isBookingBroadcaster) && (
             <div className="flex gap-2.5 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
               <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -793,6 +807,7 @@ const BookingDetail = () => {
           onUpload={() => fileInputRef.current?.click()}
           uploading={uploading}
           uploadBlocked={uploadBlockedTitle}
+          adMissing={adMissing}
           adsSection={<section className={`${cardCn} flex flex-col gap-4 p-6`}>{assetsBlock}</section>}
           reviewsSection={booking.status === "completed" ? <section className={`${cardCn} p-6`}>{reviewsBlock}</section> : null}
         />
@@ -884,6 +899,12 @@ const BookingDetail = () => {
             <p className="text-sm text-muted-foreground mb-4">
               Approve the slots you can run and turn down the ones you can't. The booking is accepted once every slot is approved.
             </p>
+            {adMissing && (
+              <p className="mb-4 flex gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                Waiting for the advertiser's ad: the last approval opens up once they add one. You can still turn slots down.
+              </p>
+            )}
             <div className="divide-y rounded-lg border">
               {bookingSlots.map(bs => {
                 const status = SLOT_STATUS[bs.status];
@@ -900,7 +921,9 @@ const BookingDetail = () => {
                           onClick={() => handleSlotReview(bs, "rejected")}>
                           Turn down
                         </Button>
-                        <Button size="sm" disabled={slotActioning !== null}
+                        <Button size="sm"
+                          disabled={slotActioning !== null || (adMissing && approvalCompletesBooking(bookingSlots, bs.slot_id))}
+                          title={adMissing && approvalCompletesBooking(bookingSlots, bs.slot_id) ? NEEDS_AD_TITLE : undefined}
                           className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e]"
                           onClick={() => handleSlotReview(bs, "approved")}>
                           Approve
@@ -965,6 +988,12 @@ const BookingDetail = () => {
             <p className="text-sm text-muted-foreground mb-4">
               An advertiser has requested to book your space. Accept or reject this booking.
             </p>
+            {adMissing && (
+              <p className="mb-4 flex gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                Waiting for the advertiser's ad: you can accept once they add one. You can still reject it.
+              </p>
+            )}
             <div className="flex gap-3">
               <Button
                 variant="outline" disabled={bookingActioning}
@@ -973,7 +1002,8 @@ const BookingDetail = () => {
                 <XCircle className="h-4 w-4" /> Reject
               </Button>
               <Button
-                disabled={bookingActioning}
+                disabled={bookingActioning || adMissing}
+                title={adMissing ? NEEDS_AD_TITLE : undefined}
                 className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e] gap-1.5"
                 onClick={() => setPendingStatusAction("accepted")}>
                 <CheckCircle className="h-4 w-4" /> Accept

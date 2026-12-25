@@ -13,6 +13,7 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Alert, Breadcrumb, CampaignButton, CampaignStatusText, RowStatusText } from "@/components/campaigns/CampaignBits";
 import { campaignToast } from "@/components/campaigns/campaignToast";
+import { useOfferDeepLink } from "@/components/campaigns/useOfferDeepLink";
 import {
   campaignMoney, campaignRows, fmtCampaignMoney, fmtRange, scheduleNote, spotsPerDay,
   type Booking, type Campaign, type CampaignRow, type CampaignStatus, type Money, type Offer,
@@ -205,6 +206,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
     queryKey: ["campaign-offers", campaign.id],
     queryFn: () => api.get<Offer[]>(`/api/campaigns/${campaign.id}/offers`),
   });
+  useOfferDeepLink(campaign.id, setOpenOffer);
 
   // Arriving from the form: say what just happened, once.
   useEffect(() => {

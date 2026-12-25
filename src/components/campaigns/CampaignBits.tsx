@@ -42,6 +42,7 @@ export function CampaignStatusBadge({ status }: { status: CampaignStatus }) {
 }
 
 const ROW_BADGE: Record<RowStatus, { tone: Tone; icon: ComponentType<LucideProps>; label: string }> = {
+  not_approved: { tone: "red", icon: TriangleAlert, label: "Not approved" },
   new_offer: { tone: "indigo", icon: Bell, label: "New offer" },
   pending: { tone: "amber", icon: Clock, label: "Waiting" },
   scheduled: { tone: "neutral", icon: CalendarCheck, label: "Scheduled" },
@@ -49,6 +50,8 @@ const ROW_BADGE: Record<RowStatus, { tone: Tone; icon: ComponentType<LucideProps
   done: { tone: "neutral", icon: CircleCheck, label: "Completed" },
   declined: { tone: "red", icon: CircleX, label: "Declined" },
   expired: { tone: "neutral", icon: TimerOff, label: "Expired" },
+  withdrawn: { tone: "neutral", icon: Archive, label: "Withdrawn" },
+  cancelled: { tone: "neutral", icon: CircleX, label: "Cancelled" },
 };
 
 export function RowStatusBadge({ status }: { status: RowStatus }) {

@@ -28,8 +28,9 @@ import {
   type BroadcasterScreen,
 } from "@/lib/screenAllowance";
 import {
-  SHORT_DAYS, buildSlotPatchPayload, groupSlotsByCard, isSlotEditFormComplete, toSlotEditForm,
-  type ScreenSlot as Slot, type SlotCard, type SlotEditForm,
+  SHORT_DAYS, buildSlotPatchPayload, groupSlotsByCard, isSlotEditFormComplete,
+  toGroupEditForm, toSlotEditForm,
+  type ScreenSlot as Slot, type SlotCard, type SlotEditForm, type SlotFieldVariance,
 } from "@/lib/slots";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -171,6 +172,7 @@ const SpaceDetail = () => {
   };
   const [slotEditForm, setSlotEditForm] = useState<SlotEditForm>(EMPTY_SLOT_FORM);
   const [slotEditInitial, setSlotEditInitial] = useState<SlotEditForm>(EMPTY_SLOT_FORM);
+  const [slotEditVaries, setSlotEditVaries] = useState<SlotFieldVariance | null>(null);
   const [slotSaving, setSlotSaving] = useState(false);
   const [expandedGroupKeys, setExpandedGroupKeys] = useState<Record<string, boolean>>({});
   const [pendingDeleteSlot, setPendingDeleteSlot] = useState<SlotCard | null>(null);
@@ -321,16 +323,19 @@ const SpaceDetail = () => {
 
   const startSlotEdit = (
     target: { type: "slot"; slotId: number } | { type: "group"; groupId: string },
-    sample: Slot,
+    initial: SlotEditForm,
+    varies: SlotFieldVariance | null = null,
   ) => {
-    const initial = toSlotEditForm(sample);
     setEditingTarget(target);
     setSlotEditForm(initial);
     setSlotEditInitial(initial);
+    setSlotEditVaries(varies);
   };
 
   const handleSlotSave = async (screenId: number) => {
-    if (!space || !editingTarget || !isSlotEditFormComplete(slotEditForm)) return;
+    if (!space || !editingTarget || !isSlotEditFormComplete(slotEditForm, slotEditVaries ?? undefined)) {
+      return;
+    }
     const payload = buildSlotPatchPayload(slotEditForm, slotEditInitial);
     if (Object.keys(payload).length === 0) {
       setEditingTarget(null);
@@ -743,16 +748,21 @@ const SpaceDetail = () => {
                       const isEditingCard = isEditingGroup || isEditingSingle;
                       const isExpanded =
                         isGroup && (card.hasDivergence || !!expandedGroupKeys[card.key]);
-                      const formComplete = isSlotEditFormComplete(slotEditForm);
+                      const formComplete = isSlotEditFormComplete(
+                        slotEditForm,
+                        isEditingGroup ? card.varies : undefined,
+                      );
 
                       return (
                         <div key={card.key} className="rounded-xl border bg-card p-4 space-y-3">
                           <div className="flex items-start justify-between gap-4">
                             <div className="flex-1 min-w-0">
                               <div className="flex items-center gap-2 flex-wrap">
-                                <span className="text-sm font-semibold">{primary.label}</span>
+                                <span className="text-sm font-semibold">
+                                  {card.varies.label ? "Multiple labels" : primary.label}
+                                </span>
                                 <span className="text-xs text-muted-foreground">
-                                  {card.timesVary
+                                  {card.varies.times
                                     ? "Times vary by day"
                                     : `${fmtTime(primary.start_time)}–${fmtTime(primary.end_time)} UTC`}
                                 </span>
@@ -774,46 +784,57 @@ const SpaceDetail = () => {
                               </div>
 
                               {isEditingCard ? (
-                                <div className="mt-3 grid grid-cols-2 sm:grid-cols-5 gap-3">
-                                  <div className="space-y-1">
-                                    <Label className="text-xs">Start (UTC)</Label>
-                                    <Input type="time" step={1800}
-                                      value={slotEditForm.start_time}
-                                      onChange={e => setSlotEditForm(f => ({ ...f, start_time: e.target.value }))}
-                                      className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
-                                    />
-                                  </div>
-                                  <div className="space-y-1">
-                                    <Label className="text-xs">End (UTC)</Label>
-                                    <Input type="time" step={1800}
-                                      value={slotEditForm.end_time}
-                                      onChange={e => setSlotEditForm(f => ({ ...f, end_time: e.target.value }))}
-                                      className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
-                                    />
-                                  </div>
-                                  <div className="space-y-1">
-                                    <Label className="text-xs">Imp / play</Label>
-                                    <Input type="number" min="1"
-                                      value={slotEditForm.est_impressions_per_playback}
-                                      onChange={e => setSlotEditForm(f => ({ ...f, est_impressions_per_playback: e.target.value }))}
-                                      className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
-                                    />
-                                  </div>
-                                  <div className="space-y-1">
-                                    <Label className="text-xs">Daily cap</Label>
-                                    <Input type="number" min="1"
-                                      value={slotEditForm.daily_capacity_playbacks}
-                                      onChange={e => setSlotEditForm(f => ({ ...f, daily_capacity_playbacks: e.target.value }))}
-                                      className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
-                                    />
-                                  </div>
-                                  <div className="space-y-1">
-                                    <Label className="text-xs">Price / day ($)</Label>
-                                    <Input type="number" min="0" step="0.01"
-                                      value={slotEditForm.total_price}
-                                      onChange={e => setSlotEditForm(f => ({ ...f, total_price: e.target.value }))}
-                                      className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
-                                    />
+                                <div className="mt-3 space-y-1.5">
+                                  {isEditingGroup && card.hasDivergence && (
+                                    <p className="text-[11px] text-muted-foreground">
+                                      Leave varied fields blank to keep each day's value
+                                      {card.varies.times ? " (set both Start and End to change all times)" : ""}.
+                                    </p>
+                                  )}
+                                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                                    <div className="space-y-1">
+                                      <Label className="text-xs">Start (UTC)</Label>
+                                      <Input type="time" step={1800}
+                                        value={slotEditForm.start_time}
+                                        onChange={e => setSlotEditForm(f => ({ ...f, start_time: e.target.value }))}
+                                        className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                      />
+                                    </div>
+                                    <div className="space-y-1">
+                                      <Label className="text-xs">End (UTC)</Label>
+                                      <Input type="time" step={1800}
+                                        value={slotEditForm.end_time}
+                                        onChange={e => setSlotEditForm(f => ({ ...f, end_time: e.target.value }))}
+                                        className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                      />
+                                    </div>
+                                    <div className="space-y-1">
+                                      <Label className="text-xs">Imp / play</Label>
+                                      <Input type="number" min="1"
+                                        placeholder={isEditingGroup && card.varies.impressions ? "Varies" : undefined}
+                                        value={slotEditForm.est_impressions_per_playback}
+                                        onChange={e => setSlotEditForm(f => ({ ...f, est_impressions_per_playback: e.target.value }))}
+                                        className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                      />
+                                    </div>
+                                    <div className="space-y-1">
+                                      <Label className="text-xs">Daily cap</Label>
+                                      <Input type="number" min="1"
+                                        placeholder={isEditingGroup && card.varies.capacity ? "Varies" : undefined}
+                                        value={slotEditForm.daily_capacity_playbacks}
+                                        onChange={e => setSlotEditForm(f => ({ ...f, daily_capacity_playbacks: e.target.value }))}
+                                        className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                      />
+                                    </div>
+                                    <div className="space-y-1">
+                                      <Label className="text-xs">Price / day ($)</Label>
+                                      <Input type="number" min="0.01" step="0.01"
+                                        placeholder={isEditingGroup && card.varies.price ? "Varies" : undefined}
+                                        value={slotEditForm.total_price}
+                                        onChange={e => setSlotEditForm(f => ({ ...f, total_price: e.target.value }))}
+                                        className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                      />
+                                    </div>
                                   </div>
                                 </div>
                               ) : !card.hasDivergence ? (
@@ -861,8 +882,8 @@ const SpaceDetail = () => {
                                       variant="outline"
                                       onClick={() =>
                                         isGroup
-                                          ? startSlotEdit({ type: "group", groupId: card.groupId! }, primary)
-                                          : startSlotEdit({ type: "slot", slotId: primary.id }, primary)
+                                          ? startSlotEdit({ type: "group", groupId: card.groupId! }, toGroupEditForm(card), card.varies)
+                                          : startSlotEdit({ type: "slot", slotId: primary.id }, toSlotEditForm(primary))
                                       }
                                       className="gap-1.5"
                                     >
@@ -897,6 +918,9 @@ const SpaceDetail = () => {
                                     <div className="flex-1 min-w-0">
                                       <div className="flex items-center gap-2 text-xs font-medium">
                                         <span>{dayName(slot.day_of_week)}</span>
+                                        {card.varies.label && (
+                                          <span className="text-muted-foreground font-normal">· {slot.label}</span>
+                                        )}
                                         <span className="text-muted-foreground font-normal">
                                           {fmtTime(slot.start_time)}–{fmtTime(slot.end_time)} UTC
                                         </span>
@@ -927,7 +951,7 @@ const SpaceDetail = () => {
                                             className="h-7 text-xs"
                                             aria-label="Daily cap"
                                           />
-                                          <Input type="number" min="0" step="0.01"
+                                          <Input type="number" min="0.01" step="0.01"
                                             value={slotEditForm.total_price}
                                             onChange={e => setSlotEditForm(f => ({ ...f, total_price: e.target.value }))}
                                             className="h-7 text-xs"
@@ -958,7 +982,7 @@ const SpaceDetail = () => {
                                           </>
                                         ) : (
                                           <Button size="sm" variant="ghost"
-                                            onClick={() => startSlotEdit({ type: "slot", slotId: slot.id }, slot)}
+                                            onClick={() => startSlotEdit({ type: "slot", slotId: slot.id }, toSlotEditForm(slot))}
                                             className="h-7 px-2 text-xs gap-1">
                                             <Pencil className="h-3 w-3" /> Edit day
                                           </Button>
@@ -1282,8 +1306,10 @@ const SpaceDetail = () => {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>
-              Delete "{pendingDeleteSlot?.slots[0].label}" on{" "}
-              {pendingDeleteSlot?.slots.map(s => SHORT_DAYS[s.day_of_week] ?? dayName(s.day_of_week)).join(", ")}?
+              {pendingDeleteSlot?.varies.label
+                ? "Delete slot group"
+                : `Delete "${pendingDeleteSlot?.slots[0].label}"`}{" "}
+              on {pendingDeleteSlot?.slots.map(s => SHORT_DAYS[s.day_of_week] ?? dayName(s.day_of_week)).join(", ")}?
             </AlertDialogTitle>
             <AlertDialogDescription>
               {pendingDeleteSlot && pendingDeleteSlot.slots.length > 1
@@ -1293,8 +1319,14 @@ const SpaceDetail = () => {
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Keep slot</AlertDialogCancel>
-            <AlertDialogAction onClick={handleSlotDelete} disabled={deletingSlot}
-              className="bg-red-600 text-white hover:bg-red-700">
+            <AlertDialogAction
+              onClick={e => {
+                e.preventDefault();
+                handleSlotDelete();
+              }}
+              disabled={deletingSlot}
+              className="bg-red-600 text-white hover:bg-red-700"
+            >
               {deletingSlot ? "Deleting…" : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>

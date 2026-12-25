@@ -11,12 +11,20 @@ export type ScreenSlot = {
   total_price: number;
 };
 
+export type SlotFieldVariance = {
+  times: boolean;
+  label: boolean;
+  impressions: boolean;
+  capacity: boolean;
+  price: boolean;
+};
+
 export type SlotCard = {
   key: string;
   groupId: string | null;
   slots: ScreenSlot[];
   hasDivergence: boolean;
-  timesVary: boolean;
+  varies: SlotFieldVariance;
 };
 
 export type SlotEditForm = {
@@ -43,13 +51,43 @@ export function toSlotEditForm(slot: ScreenSlot): SlotEditForm {
   };
 }
 
-export function isSlotEditFormComplete(form: SlotEditForm): boolean {
+const isValidTime = (v: string) => /^\d{2}:\d{2}$/.test(v);
+
+// Intentional > 0 UI floor (matches min="1" inputs and PR #39 review), even though backend accepts 0 impressions.
+const isPositiveNumber = (v: string) => {
+  const trimmed = v.trim();
+  if (trimmed === "") return false;
+  const n = Number(trimmed);
+  return Number.isFinite(n) && n > 0;
+};
+
+/** Pre-fills uniform group fields and leaves per-day varied fields blank so edits don't compare against day 1. */
+export function toGroupEditForm(card: SlotCard): SlotEditForm {
+  const base = toSlotEditForm(card.slots[0]);
+  return {
+    start_time: card.varies.times ? "" : base.start_time,
+    end_time: card.varies.times ? "" : base.end_time,
+    est_impressions_per_playback: card.varies.impressions ? "" : base.est_impressions_per_playback,
+    daily_capacity_playbacks: card.varies.capacity ? "" : base.daily_capacity_playbacks,
+    total_price: card.varies.price ? "" : base.total_price,
+  };
+}
+
+export function isSlotEditFormComplete(form: SlotEditForm, varies?: SlotFieldVariance): boolean {
+  // Varied times must be left completely blank or filled as a pair so a partial change can't invert another day.
+  const timesOk =
+    varies?.times && form.start_time === "" && form.end_time === ""
+      ? true
+      : isValidTime(form.start_time) && isValidTime(form.end_time);
+
+  const numericOk = (val: string, allowBlank: boolean | undefined) =>
+    (Boolean(allowBlank) && val.trim() === "") || isPositiveNumber(val);
+
   return (
-    /^\d{2}:\d{2}$/.test(form.start_time) &&
-    /^\d{2}:\d{2}$/.test(form.end_time) &&
-    form.est_impressions_per_playback.trim() !== "" &&
-    form.daily_capacity_playbacks.trim() !== "" &&
-    form.total_price.trim() !== ""
+    timesOk &&
+    numericOk(form.est_impressions_per_playback, varies?.impressions) &&
+    numericOk(form.daily_capacity_playbacks, varies?.capacity) &&
+    numericOk(form.total_price, varies?.price)
   );
 }
 
@@ -59,19 +97,28 @@ export function buildSlotPatchPayload(
   initial: SlotEditForm,
 ): Record<string, string | number> {
   const patch: Record<string, string | number> = {};
-  if (form.start_time !== initial.start_time) {
+  if (form.start_time !== "" && form.start_time !== initial.start_time) {
     patch.start_time = toApiStartTime(form.start_time);
   }
-  if (form.end_time !== initial.end_time) {
+  if (form.end_time !== "" && form.end_time !== initial.end_time) {
     patch.end_time = toApiEndTime(form.end_time);
   }
-  if (form.est_impressions_per_playback.trim() !== initial.est_impressions_per_playback.trim()) {
+  if (
+    form.est_impressions_per_playback.trim() !== "" &&
+    form.est_impressions_per_playback.trim() !== initial.est_impressions_per_playback.trim()
+  ) {
     patch.est_impressions_per_playback = Number(form.est_impressions_per_playback);
   }
-  if (form.daily_capacity_playbacks.trim() !== initial.daily_capacity_playbacks.trim()) {
+  if (
+    form.daily_capacity_playbacks.trim() !== "" &&
+    form.daily_capacity_playbacks.trim() !== initial.daily_capacity_playbacks.trim()
+  ) {
     patch.daily_capacity_playbacks = Number(form.daily_capacity_playbacks);
   }
-  if (form.total_price.trim() !== initial.total_price.trim()) {
+  if (
+    form.total_price.trim() !== "" &&
+    form.total_price.trim() !== initial.total_price.trim()
+  ) {
     patch.total_price = Number(form.total_price);
   }
   return patch;
@@ -89,24 +136,19 @@ export function groupSlotsByCard(screenSlots: ScreenSlot[]): SlotCard[] {
     .map(([key, group]) => {
       const sorted = [...group].sort((a, b) => a.day_of_week - b.day_of_week);
       const first = sorted[0];
-      const timesVary = sorted.some(
-        s => s.start_time !== first.start_time || s.end_time !== first.end_time,
-      );
-      const hasDivergence =
-        timesVary ||
-        sorted.some(
-          s =>
-            s.label !== first.label ||
-            s.est_impressions_per_playback !== first.est_impressions_per_playback ||
-            s.daily_capacity_playbacks !== first.daily_capacity_playbacks ||
-            s.total_price !== first.total_price,
-        );
+      const varies: SlotFieldVariance = {
+        times: sorted.some(s => s.start_time !== first.start_time || s.end_time !== first.end_time),
+        label: sorted.some(s => s.label !== first.label),
+        impressions: sorted.some(s => s.est_impressions_per_playback !== first.est_impressions_per_playback),
+        capacity: sorted.some(s => s.daily_capacity_playbacks !== first.daily_capacity_playbacks),
+        price: sorted.some(s => s.total_price !== first.total_price),
+      };
       return {
         key,
         groupId: first.slot_group_id ?? null,
         slots: sorted,
-        hasDivergence,
-        timesVary,
+        hasDivergence: Object.values(varies).some(Boolean),
+        varies,
       };
     })
     .sort(

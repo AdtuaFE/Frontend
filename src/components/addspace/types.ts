@@ -2,7 +2,7 @@
  * Draft model for the Add Space flow.
  *
  * On publish the space is created from `toCreateSpacePayload`, then its screens and their
- * per-day slots from `toScreenRequests`. Blocked dates and per-screen display specs have no
+ * multi-day slot batches from `toScreenRequests`. Blocked dates and per-screen display specs have no
  * endpoint yet, so they stay in the draft only.
  */
 

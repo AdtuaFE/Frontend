@@ -87,6 +87,7 @@ export function OfferDialog({ campaign, offer, offers, onClose }: {
 
   const refresh = () => Promise.all([
     queryClient.invalidateQueries({ queryKey: ["campaign-offers", campaign.id] }),
+    queryClient.invalidateQueries({ queryKey: ["campaign-assets", campaign.id] }),
     queryClient.invalidateQueries({ queryKey: ["offer-holds"] }),
     queryClient.invalidateQueries({ queryKey: ["bookings"] }),
     queryClient.invalidateQueries({ queryKey: ["wallet"] }),
@@ -98,12 +99,21 @@ export function OfferDialog({ campaign, offer, offers, onClose }: {
     setBusy(true);
     setWalletShort(false);
     try {
-      const form = new FormData();
-      form.append("status", "accepted");
-      form.append("asset", creative.file);
-      if (creative.video) form.append("asset_duration_seconds", String(creative.seconds));
-      form.append("slots", JSON.stringify(requested));
-      const result = await api.patchMultipart<AcceptResult>(`/api/campaigns/${campaign.id}/offers/${offer.id}`, form);
+      let result: AcceptResult;
+      if (creative.kind === "pool") {
+        result = await api.patch<AcceptResult>(`/api/campaigns/${campaign.id}/offers/${offer.id}`, {
+          status: "accepted",
+          campaign_asset_id: creative.asset.id,
+          slots: requested,
+        });
+      } else {
+        const form = new FormData();
+        form.append("status", "accepted");
+        form.append("asset", creative.file);
+        if (creative.video) form.append("asset_duration_seconds", String(creative.seconds));
+        form.append("slots", JSON.stringify(requested));
+        result = await api.patchMultipart<AcceptResult>(`/api/campaigns/${campaign.id}/offers/${offer.id}`, form);
+      }
       await refresh();
       campaignToast(`Offer accepted for ${fmtMoney(result.spaces.reduce((n, s) => n + Number(s.total_price), 0))}`);
       onClose();
@@ -112,7 +122,13 @@ export function OfferDialog({ campaign, offer, offers, onClose }: {
       if (/insufficient wallet balance/i.test(message)) {
         setWalletShort(true);
         void queryClient.invalidateQueries({ queryKey: ["wallet"] });
-      } else toast.error(message);
+      } else {
+        if (creative?.kind === "pool" && /asset not found/i.test(message)) {
+          setCreative(null);
+          void queryClient.invalidateQueries({ queryKey: ["campaign-assets", campaign.id] });
+        }
+        toast.error(message);
+      }
     } finally {
       setBusy(false);
     }
@@ -183,7 +199,7 @@ export function OfferDialog({ campaign, offer, offers, onClose }: {
 
             <div className="flex flex-col gap-1.5">
               <label htmlFor="offer-ad" className="text-sm font-medium text-[#4a5565]">Your ad</label>
-              <CreativePicker id="offer-ad" value={creative} error={creativeError}
+              <CreativePicker id="offer-ad" campaignId={campaign.id} value={creative} error={creativeError}
                 onChange={c => { setCreative(c); setCreativeError(""); }} />
             </div>
 

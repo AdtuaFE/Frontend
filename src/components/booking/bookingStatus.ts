@@ -5,8 +5,7 @@
 import { addDays, isoOf } from "./bookingFlow";
 
 export type AdvertiserStatus =
-  | "waiting" | "not_approved" | "scheduled" | "playing" | "completed" | "declined" | "withdrawn" | "expired"
-  | "cancelled";
+  | "waiting" | "not_approved" | "scheduled" | "playing" | "completed" | "declined" | "withdrawn" | "cancelled" | "expired";
 
 export type StatusTone = "warning" | "brand" | "success" | "neutral" | "danger";
 
@@ -18,31 +17,51 @@ export const STATUS_LOOK: Record<AdvertiserStatus, { label: string; tone: Status
   completed: { label: "Completed", tone: "neutral" },
   declined: { label: "Declined", tone: "neutral" },
   withdrawn: { label: "Withdrawn", tone: "neutral" },
-  expired: { label: "Expired", tone: "neutral" },
   cancelled: { label: "Cancelled", tone: "neutral" },
+  expired: { label: "Expired", tone: "neutral" },
 };
 
-/**
- * A cancelled booking reads Withdrawn when it never got past the request, and Cancelled when it
- * had been approved. `cancelled_with_fee` is the backend's own signal: it's set (true or false)
- * only when an approved booking is cancelled, by either side. `accepted_at` and released or paused
- * time slots cover bookings cancelled before that field existed.
- */
-const wasApproved = (b: {
-  cancelled_with_fee?: boolean | null; accepted_at?: string | null; booking_slots?: { status?: string }[];
-}) =>
-  b.cancelled_with_fee != null ||
-  !!b.accepted_at ||
-  !!b.booking_slots?.some(s => s.status === "released" || s.status === "held");
+/** The fields the status rules read; both the booking page and the campaign table use them. */
+export type StatusInput = {
+  status: string;
+  start_date: string;
+  end_date: string;
+  needs_resolution?: boolean;
+  accepted_at?: string | null;
+  cancelled_with_fee?: boolean | null;
+  booking_slots?: { status?: string }[];
+};
 
-export function advertiserStatus(
-  b: {
-    status: string; start_date: string; end_date: string; needs_resolution?: boolean;
-    cancelled_with_fee?: boolean | null; accepted_at?: string | null; booking_slots?: { status?: string }[];
-  },
-  today = isoOf(new Date()),
-): AdvertiserStatus {
-  if (b.needs_resolution) return "not_approved";
+/** A pending request with a turned-down time slot: the advertiser can drop or move it right away. */
+export const hasTurnedDownSlot = (b: StatusInput) =>
+  b.status === "pending" && (!!b.needs_resolution || !!b.booking_slots?.some(s => s.status === "rejected"));
+
+/** Slots still part of the booking: dropped and moved ones left it after a rejection. */
+const live = (b: StatusInput) => (b.booking_slots ?? []).filter(s => s.status !== "dropped" && s.status !== "rescheduled");
+
+/**
+ * Was the booking approved before it was cancelled? cancelled_with_fee and accepted_at come with
+ * backend #42; until then, every slot still approved (a broadcaster can cancel an approved booking
+ * without touching its slots) gives it away. A pending booking never has every slot approved.
+ */
+export const wasApproved = (b: StatusInput) =>
+  b.cancelled_with_fee != null || !!b.accepted_at ||
+  !!b.booking_slots?.some(s => s.status === "released" || s.status === "held") ||
+  live(b).length > 0 && live(b).every(s => s.status === "approved");
+
+/**
+ * Turned down in full: every slot was rejected and then dropped or moved, after which the backend
+ * cancels the booking. Dropped and moved slots only ever come from a rejection.
+ */
+export const wasDeclined = (b: StatusInput) =>
+  !!b.booking_slots?.length && b.booking_slots.every(s => s.status === "dropped" || s.status === "rescheduled");
+
+/** What a cancelled booking reads as. */
+export const cancelledStatus = (b: StatusInput): AdvertiserStatus =>
+  wasDeclined(b) ? "declined" : wasApproved(b) ? "cancelled" : "withdrawn";
+
+export function advertiserStatus(b: StatusInput, today = isoOf(new Date())): AdvertiserStatus {
+  if (hasTurnedDownSlot(b)) return "not_approved";
   switch (b.status) {
     case "pending": return "waiting";
     case "accepted":
@@ -51,7 +70,7 @@ export function advertiserStatus(
       return today > b.end_date.slice(0, 10) ? "completed" : "playing";
     case "completed": return "completed";
     case "rejected": return "declined";
-    case "cancelled": return wasApproved(b) ? "cancelled" : "withdrawn";
+    case "cancelled": return cancelledStatus(b);
     case "expired": return "expired";
     default: return "waiting";
   }

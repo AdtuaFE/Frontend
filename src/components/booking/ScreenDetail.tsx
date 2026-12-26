@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { CREATIVE_MAX_BYTES } from "@/lib/creative";
 import { AppLayout } from "@/components/AppLayout";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { campaignMoney, type Booking, type Campaign } from "@/components/campaigns/campaignData";
+import { campaignMoney, fmtRange, type Booking, type Campaign } from "@/components/campaigns/campaignData";
 import { fmtPlay, fmtPrice, orientation, sizeInches, venueLabel } from "@/components/browse/browseData";
 import { Btn, CheckMark } from "@/components/browse/primitives";
 import {
@@ -24,7 +24,8 @@ import {
   type DraftPick, type Screen, type Slot, type SlotGroup,
 } from "./bookingFlow";
 import { DatesDialog } from "./DatesDialog";
-import { AvailabilityBadge, Badge, Callout, Crumbs, KeyValues, Stepper, cardCn, hrCn } from "./bookingUi";
+import { advertiserStatus, STATUS_LOOK } from "./bookingStatus";
+import { AvailabilityBadge, Badge, Callout, Crumbs, KeyValues, Stepper, TonePill, cardCn, hrCn } from "./bookingUi";
 
 export type DetailSpace = {
   id: number;
@@ -274,7 +275,7 @@ function BookingPanel({ space, screen, slots, title }: {
   const capGroup = capacity ? groups.find(g => g.label === capacity.label && picks.some(p => p.key === g.key)) : null;
   const lowest = Math.min(...issues.filter(i => i.label === capacity?.label).map(i => i.playsLeft));
 
-  const canReview = !!campaign && !!start && !!end && picks.length > 0 && !quote.pending && !quote.error && over == null && quote.total != null;
+  const canReview = !!campaign && !!start && !!end && picks.length > 0 && !quote.pending && !quote.error && quote.total != null;
 
   const review = () => {
     saveDraft({ spaceId: space.id, screenId: screen.id, campaignId: campaign!.id, start: start!, end: end!, picks });
@@ -342,9 +343,9 @@ function BookingPanel({ space, screen, slots, title }: {
             ...(left != null ? [[over != null ? "Left to spend" : "Left to spend after this request", fmtPrice(over != null ? left : left - total)] as [string, string]] : []),
           ]} />
           {over != null && (
-            <Callout tone="crit" title={`${fmtPrice(over)} over Left to spend`}
+            <Callout tone="warn" title={`${fmtPrice(over)} over Left to spend`}
               actions={<Link to={`/campaigns/${campaign!.id}/edit`} className="inline-flex h-8 items-center rounded-lg border border-[#d2d4d9] bg-white px-3 text-xs font-medium hover:bg-[#f8faff]">Edit budget</Link>}>
-              <p>Remove a time slot or edit the budget to fit. Your picks stay saved if you edit the budget.</p>
+              <p>The budget is a planning guide, so you can still request this. Your wallet is the real limit.</p>
             </Callout>
           )}
           {capacity && (
@@ -379,6 +380,34 @@ function fmtDayLong(iso: string) {
 /* ---------- the page ---------- */
 
 /** "Screen detail" from the booking flow: what an advertiser sees for someone else's space. */
+/** The advertiser's own requests at this space, newest first, each linking to its booking. */
+function YourRequests({ spaceId }: { spaceId: number }) {
+  const { data: bookings = [] } = useQuery<Booking[]>({ queryKey: ["bookings"], queryFn: () => api.get<Booking[]>("/api/bookings") });
+  const mine = bookings.filter(b => b.space_id === spaceId).sort((a, z) => (z.created_at ?? "").localeCompare(a.created_at ?? "") || z.id - a.id);
+  if (mine.length === 0) return null;
+  return (
+    <section aria-label="Your requests here" className={cn(cardCn, "flex flex-col gap-3 p-6")}>
+      <h2 className="m-0 text-base font-semibold leading-6">Your requests here</h2>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0">
+        {mine.map(b => {
+          const s = advertiserStatus(b);
+          return (
+            <li key={b.id}>
+              <Link to={`/bookings/${b.id}`} className="flex items-center justify-between gap-3 rounded-lg border border-[#e3e5ea] px-3 py-2 text-sm hover:bg-[#f8faff]">
+                <span className="min-w-0">
+                  <b className="block font-medium text-[#1a1d25]">{fmtRange(b.start_date, b.end_date)}</b>
+                  <span className="mt-1 block text-xs leading-4 text-[#656972]">{fmtPrice(Number(b.total_price))}</span>
+                </span>
+                <TonePill tone={STATUS_LOOK[s].tone}>{STATUS_LOOK[s].label}</TonePill>
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 export function ScreenDetail({ space, images }: { space: DetailSpace; images: string[] }) {
   const { user } = useAuth();
   const isAdvertiser = user?.roles.includes("advertiser") ?? false;
@@ -494,11 +523,14 @@ export function ScreenDetail({ space, images }: { space: DetailSpace; images: st
             )}
           </div>
 
-          {isAdvertiser && screen ? (
-            <BookingPanel key={screen.id} space={space} screen={screen} slots={slotsOf(screen.id)} title={title} />
-          ) : !isAdvertiser ? (
-            <aside className={cn(cardCn, "p-6 text-sm leading-5 text-[#4a4d56]")}>Only advertiser accounts can book screens.</aside>
-          ) : null}
+          <div className="flex min-w-0 flex-col gap-6">
+            {isAdvertiser && screen ? (
+              <BookingPanel key={screen.id} space={space} screen={screen} slots={slotsOf(screen.id)} title={title} />
+            ) : !isAdvertiser ? (
+              <aside className={cn(cardCn, "p-6 text-sm leading-5 text-[#4a4d56]")}>Only advertiser accounts can book screens.</aside>
+            ) : null}
+            {isAdvertiser && <YourRequests spaceId={space.id} />}
+          </div>
         </div>
       </div>
     </AppLayout>

@@ -131,7 +131,7 @@ export function OfferSheet({ booking, advertiser, place, slot, onClose }: {
               <section className="flex flex-col gap-3 p-6">
                 <div className="relative grid aspect-video place-items-center overflow-hidden rounded-lg bg-[#1a1d25] text-white">
                   {ad ? (ad.mime_type.startsWith("video/")
-                    ? <video src={ad.signed_url} controls playsInline className="h-full w-full object-contain" />
+                    ? <video src={ad.signed_url} controls muted playsInline className="h-full w-full object-contain" />
                     : <img src={ad.signed_url} alt="" className="h-full w-full object-cover" />)
                     : <Play aria-hidden className="h-6 w-6 text-[#8f929d]" />}
                 </div>

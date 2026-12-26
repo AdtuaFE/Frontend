@@ -2,7 +2,7 @@
  * Draft model for the Add Space flow.
  *
  * On publish the space is created from `toCreateSpacePayload`, then its screens and their
- * per-day slots from `toScreenRequests`. Blocked dates and per-screen display specs have no
+ * multi-day slot batches from `toScreenRequests`. Blocked dates and per-screen display specs have no
  * endpoint yet, so they stay in the draft only.
  */
 
@@ -177,6 +177,25 @@ export function slotMinutes(slot: TimeSlot): number {
   return end > start ? end - start : 24 * 60 - start + end;
 }
 
+/** Same limits the API enforces on a screen's label. */
+export const SCREEN_NAME_MIN = 2;
+export const SCREEN_NAME_MAX = 50;
+
+/**
+ * Why a screen name would be rejected, or null if it's fine. `taken` is every other name
+ * already used in the same space; names are compared ignoring case and surrounding spaces.
+ */
+export function screenNameError(name: string, taken: string[] = []): string | null {
+  const trimmed = name.trim();
+  if (!trimmed) return "Screen name is required";
+  if (trimmed.length < SCREEN_NAME_MIN) return `Use at least ${SCREEN_NAME_MIN} characters`;
+  if (trimmed.length > SCREEN_NAME_MAX) return `Keep it to ${SCREEN_NAME_MAX} characters or fewer`;
+  if (!/[\p{L}\p{N}]/u.test(trimmed)) return "Include at least one letter or number";
+  const key = trimmed.toLowerCase();
+  if (taken.some(t => t.trim().toLowerCase() === key)) return "This space already has a screen with this name";
+  return null;
+}
+
 /** A slot's name, or its position when left blank — as the form shows it. */
 export function slotLabel(slot: TimeSlot, index: number): string {
   return slot.name.trim() || `Time Slot ${index + 1}`;
@@ -323,7 +342,7 @@ export function toCreateSpacePayload(draft: SpaceDraft, venueType?: string) {
 }
 
 export type SlotRequest = {
-  day_of_week: number;
+  days_of_week: number[];
   label: string;
   start_time: string;
   end_time: string;
@@ -335,24 +354,27 @@ export type SlotRequest = {
 export type ScreenRequest = { label: string; slots: SlotRequest[] };
 
 /**
- * Screens and slots for POST /api/spaces/:id/screens and .../screens/:screenId/slots.
- * The API stores one slot per day of week (1 = Monday … 7 = Sunday), so a draft slot that
- * runs on several days becomes one slot per day.
+ * Screens and slots for POST /api/spaces/:id/screens and .../screens/:screenId/slots/batch.
+ * Each draft slot with selected days becomes one atomic multi-day batch request (1 = Monday … 7 = Sunday).
  */
 export function toScreenRequests(draft: SpaceDraft): ScreenRequest[] {
   return draft.screens.map((screen, i) => ({
     label: screen.name.trim() || `Screen ${i + 1}`,
     slots: effectiveSlots(screen, draft.screens).flatMap((slot, slotIndex) =>
-      slot.days.map(day => ({
-        day_of_week: DAYS.findIndex(d => d.key === day) + 1,
-        label: slotLabel(slot, slotIndex),
-        start_time: `${slot.startTime}:00`,
-        // The API writes the end of the day as 24:00, which a time input can't show.
-        end_time: slot.endTime === "00:00" ? "24:00:00" : `${slot.endTime}:00`,
-        est_impressions_per_playback: DEFAULT_IMPRESSIONS_PER_PLAY,
-        daily_capacity_playbacks: slotPlays(slot),
-        total_price: Number(slot.pricePerDay),
-      })),
+      slot.days.length === 0
+        ? []
+        : [
+            {
+              days_of_week: slot.days.map(day => DAYS.findIndex(d => d.key === day) + 1),
+              label: slotLabel(slot, slotIndex),
+              start_time: `${slot.startTime}:00`,
+              // The API writes the end of the day as 24:00, which a time input can't show.
+              end_time: slot.endTime === "00:00" ? "24:00:00" : `${slot.endTime}:00`,
+              est_impressions_per_playback: DEFAULT_IMPRESSIONS_PER_PLAY,
+              daily_capacity_playbacks: slotPlays(slot),
+              total_price: Number(slot.pricePerDay),
+            },
+          ],
     ),
   }));
 }

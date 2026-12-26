@@ -1,6 +1,7 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { toast } from "sonner";
 import { Link, useNavigate } from "react-router-dom";
-import { useQueries } from "@tanstack/react-query";
+import { useQueries, useQuery } from "@tanstack/react-query";
 import { CalendarCheck, ChevronRight, CircleCheck, CirclePlay, CircleX, Clock, Search } from "lucide-react";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -108,7 +109,7 @@ export function BroadcasterBookings({ bookings }: { bookings: BroadcasterBooking
       <table className="w-full min-w-[760px] border-collapse">
         <thead>
           <tr>
-            <th className={thCn}>Advertiser</th><th className={thCn}>Time slots</th>
+            <th className={thCn}>Campaign</th><th className={thCn}>Time slots</th>
             {!withDue && <th className={thCn}>Status</th>}
             <th className={thCn}>Dates</th>
             {withDue && <th className={thCn}>Answer due</th>}
@@ -124,7 +125,7 @@ export function BroadcasterBookings({ bookings }: { bookings: BroadcasterBooking
                 <td className={tdCn}>
                   <span className="flex items-center gap-3">
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#f2f5ff] text-xs font-medium text-[#3a47c2]">{initials(who(b))}</span>
-                    <span className="min-w-0"><b className="block truncate font-medium text-[#1a1d25]">{who(b)}</b><span className="block truncate text-xs leading-4 text-[#656972]">{p.screen || p.name}</span></span>
+                    <span className="min-w-0"><b className="block truncate font-medium text-[#1a1d25]">{who(b)}</b><span className="mt-1 block truncate text-xs leading-4 text-[#656972]">{p.screen || p.name}</span></span>
                   </span>
                 </td>
                 <td className={tdCn}>{slotNames(b)}</td>
@@ -135,7 +136,7 @@ export function BroadcasterBookings({ bookings }: { bookings: BroadcasterBooking
                 <td className={`${tdCn} w-6 pl-0`}>
                   <button type="button" aria-label={`Open ${who(b)}`} onClick={e => { e.stopPropagation(); openBooking(b, status); }}
                     className="grid h-6 w-6 place-items-center rounded text-[#656972] hover:text-[#1a1d25] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#3a47c2]">
-                    <ChevronRight aria-hidden className="h-4 w-4" />
+                    <ChevronRight aria-hidden className="h-5 w-5" />
                   </button>
                 </td>
               </tr>
@@ -151,7 +152,18 @@ export function BroadcasterBookings({ bookings }: { bookings: BroadcasterBooking
     { key: "approved", label: "Approved", count: approved.length }, { key: "past", label: "Past" },
   ];
   const many = tab !== "all" || waiting.length > 6;
-  const sheetBooking = open as unknown as OfferBooking | null;
+  // The list endpoint leaves out each slot's reserved_price, so the sheet loads the full booking:
+  // every amount it shows comes from the server.
+  const { data: fullBooking, isError: sheetFailed, isFetching: sheetFetching } = useQuery({
+    queryKey: ["booking", open?.id],
+    queryFn: () => api.get<OfferBooking>(`/api/bookings/${open!.id}`),
+    enabled: !!open,
+    retry: false,
+  });
+  const sheetBooking = open && fullBooking?.id === open.id ? fullBooking : null;
+  useEffect(() => {
+    if (sheetFailed && !sheetFetching && open) { toast.error("Couldn't open this request. Try again in a moment."); setOpen(null); }
+  }, [sheetFailed, sheetFetching, open]);
 
   return (
     <div className="flex min-w-0 flex-col gap-6 pb-14 pt-2 text-[#1a1d25]">

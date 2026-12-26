@@ -107,7 +107,7 @@ const AddScreen = () => {
 
     // The screen exists from here on, so slot failures are reported rather than undone.
     const results = await Promise.allSettled(
-      request.slots.map(slot => api.post(`/api/spaces/${spaceId}/screens/${created.id}/slots`, slot)),
+      request.slots.map(slot => api.post(`/api/spaces/${spaceId}/screens/${created.id}/slots/batch`, slot)),
     );
     const failed = results.filter((r): r is PromiseRejectedResult => r.status === "rejected");
 

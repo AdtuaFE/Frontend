@@ -122,6 +122,30 @@ export const previewWentStale = (p: Pick<MoneyPreview, "grace_deadline">, fetche
 /** "−$54.00": money that leaves, with a real minus sign. */
 export const minus = (s: string) => `−${s}`;
 
+/**
+ * Names for time slots in a sentence. Two time slots can share a label (the same label on different
+ * days or hours), so a repeated label gets its days and hours: "Evening (Fri, 3 to 6 PM UTC)".
+ */
+export function timeSlotNames(slots: { label: string; schedule: string }[]): string[] {
+  const count = new Map<string, number>();
+  for (const s of slots) count.set(s.label, (count.get(s.label) ?? 0) + 1);
+  return slots.map(s => ((count.get(s.label) ?? 0) > 1 && s.schedule ? `${s.label} (${s.schedule})` : s.label));
+}
+
+/**
+ * Activity entries for time slots that were released or paused. Neither carries a timestamp, so they
+ * have no time. A cancelled booking releases every live row itself, so its rows aren't listed one by
+ * one: "Cancelled" already says it, and they'd read as if each was released by hand.
+ */
+export function slotActivity(rows: { name: string; statuses: string[]; paused: boolean }[], cancelled: boolean): string[] {
+  const out: string[] = [];
+  for (const r of rows) {
+    if (!cancelled && r.statuses.length > 0 && r.statuses.every(s => s === "released")) out.push(`${r.name} released`);
+    else if (r.paused) out.push(`Ads paused on ${r.name}`);
+  }
+  return out;
+}
+
 /** "Lunch", "Lunch and Evenings", "Breakfast, Lunch and Evenings". */
 export function joinNames(names: string[]): string {
   if (names.length <= 1) return names[0] ?? "";

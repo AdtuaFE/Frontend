@@ -82,6 +82,8 @@ describe("slot edit payload & completeness", () => {
     expect(isSlotEditFormComplete({ ...base, est_impressions_per_playback: "0" })).toBe(false);
     expect(isSlotEditFormComplete({ ...base, total_price: "0" })).toBe(false);
     expect(isSlotEditFormComplete({ ...base, total_price: "  " })).toBe(false);
+    expect(isSlotEditFormComplete({ ...base, total_price: "65.555" })).toBe(false);
+    expect(isSlotEditFormComplete({ ...base, total_price: "65.55" })).toBe(true);
     expect(isSlotEditFormComplete({ ...base, start_time: "" })).toBe(false);
   });
 

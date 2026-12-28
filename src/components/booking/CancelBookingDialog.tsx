@@ -67,7 +67,7 @@ export function CancelBookingDialog({
 
   const rows: [string, string][] = [];
   if (fee) {
-    rows.push([partlyReleased ? "Time slots still booked" : "Booking total", fmtPrice(Math.max(booked, fee.left))]);
+    rows.push([partlyReleased ? "Time slots still booked" : "Booking total", fmtPrice(fee.left + fee.played)]);
     // Days a slot sat paused are settled too, so this covers them as well as real plays.
     if (fee.played > 0) rows.push(["Already played or paused", minus(fmtPrice(fee.played))]);
     rows.push(fee.fee > 0

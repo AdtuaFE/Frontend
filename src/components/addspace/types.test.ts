@@ -10,7 +10,7 @@ function slot(id: string, p: Partial<TimeSlot> = {}): TimeSlot {
 }
 
 describe("toScreenRequests", () => {
-  it("creates one slot per selected day, Monday = 1 and Sunday = 7", () => {
+  it("creates one batch slot with selected days_of_week, Monday = 1 and Sunday = 7", () => {
     const screen = {
       ...emptyScreen(),
       name: "Lobby TV",
@@ -18,7 +18,8 @@ describe("toScreenRequests", () => {
     };
     const [req] = toScreenRequests(draftWith([screen]));
     expect(req.label).toBe("Lobby TV");
-    expect(req.slots.map(s => s.day_of_week)).toEqual([1, 7]);
+    expect(req.slots).toHaveLength(1);
+    expect(req.slots[0].days_of_week).toEqual([1, 7]);
   });
 
   it("sends times as HH:MM:SS, the price as a number, and 15-second plays as capacity", () => {
@@ -29,7 +30,7 @@ describe("toScreenRequests", () => {
     };
     const [slot] = toScreenRequests(draftWith([screen]))[0].slots;
     expect(slot).toEqual({
-      day_of_week: 3,
+      days_of_week: [3],
       label: "Morning",
       start_time: "08:00:00",
       end_time: "10:00:00",
@@ -50,7 +51,7 @@ describe("toScreenRequests", () => {
     const [, b] = toScreenRequests(draftWith([source, mirror]));
     expect(b.label).toBe("Screen B");
     expect(b.slots).toHaveLength(1);
-    expect(b.slots[0]).toMatchObject({ day_of_week: 5, label: "Evening", total_price: 80 });
+    expect(b.slots[0]).toMatchObject({ days_of_week: [5], label: "Evening", total_price: 80 });
   });
 
   it("falls back to a numbered label when a screen has no name", () => {

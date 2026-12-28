@@ -22,6 +22,7 @@ import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
 import CampaignDetail from "@/pages/CampaignDetail";
 import { OfferDialog } from "@/components/campaigns/OfferDialog";
+import { CampaignAssetsSection } from "@/components/campaigns/CampaignAssetsSection";
 import { useBookingPlaces } from "@/components/campaigns/useBookingPlaces";
 
 /** Owners get the campaign page; broadcasters looking at a public campaign keep the offer view. */
@@ -194,6 +195,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
   const location = useLocation();
   const queryClient = useQueryClient();
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [confirmPause, setConfirmPause] = useState(false);
   const [openOffer, setOpenOffer] = useState<Offer | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -289,7 +291,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
           </div>
           <div className="flex items-center gap-3">
             {campaign.status === "active" && (
-              <CampaignButton disabled={busy} onClick={() => setStatus("paused", "Campaign paused", "active")}><Pause aria-hidden="true" />Pause</CampaignButton>
+              <CampaignButton disabled={busy} onClick={() => setConfirmPause(true)}><Pause aria-hidden="true" />Pause</CampaignButton>
             )}
             {campaign.status !== "completed" && campaign.status !== "archived" && (
               <CampaignButton onClick={editCampaign}><Pencil aria-hidden="true" />Edit</CampaignButton>
@@ -316,7 +318,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
 
         {campaign.status === "paused" && (
           <Alert tone="warning" title="This campaign is paused">
-            Broadcasters can't find it or send you offers. Bookings you already have keep playing.
+            Broadcasters can't find it or send you offers. Ads on your bookings are paused too, and their reserved time slots keep charging. Resume the campaign to play them again.
           </Alert>
         )}
         {outOfBudget && (
@@ -332,12 +334,16 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
         </section>
 
         <div className="grid w-full grid-cols-1 gap-10 lg:grid-cols-[minmax(0,1fr)_300px]">
-          <section className="flex min-w-0 flex-col gap-3">
-            <h2 className="text-base font-semibold leading-6 text-text-primary">Bookings</h2>
-            {hasRows
-              ? <RowsTable campaign={campaign} rows={rows} place={place} onOpen={row => (row.kind === "offer" ? setOpenOffer(row.offer) : navigate(`/bookings/${row.booking.id}`))} />
-              : <NoBookings onFind={findScreens} />}
-          </section>
+          <div className="flex min-w-0 flex-col gap-8">
+            <section className="flex min-w-0 flex-col gap-3">
+              <h2 className="text-base font-semibold leading-6 text-text-primary">Bookings</h2>
+              {hasRows
+                ? <RowsTable campaign={campaign} rows={rows} place={place} onOpen={row => (row.kind === "offer" ? setOpenOffer(row.offer) : navigate(`/bookings/${row.booking.id}`))} />
+                : <NoBookings onFind={findScreens} />}
+            </section>
+
+            <CampaignAssetsSection campaign={campaign} />
+          </div>
 
           <aside className="flex flex-col gap-5 self-start rounded-xl bg-surface-subtle p-5">
             <h2 className="text-base font-semibold leading-6 text-text-primary">Details</h2>
@@ -363,6 +369,23 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
           </aside>
         </div>
       </div>
+
+      {/* Pausing a campaign pauses every approved time slot on its bookings (backend #42), so ask first. */}
+      <AlertDialog open={confirmPause} onOpenChange={setConfirmPause}>
+        <AlertDialogContent className="max-w-[440px] gap-2 rounded-xl p-6">
+          <AlertDialogHeader className="space-y-2 text-left">
+            <AlertDialogTitle className="text-xl font-semibold leading-7 text-[#1a1d25]">Pause {campaign.name}?</AlertDialogTitle>
+            <AlertDialogDescription className="text-sm leading-5 text-[#4a4d56]">
+              Broadcasters can't find it or send you offers. Ads on your current bookings stop, and the reserved time slots keep charging. To stop paying for a time slot, release it from its booking instead.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <div className="flex justify-end gap-2 pt-8">
+            <CampaignButton size="md" onClick={() => setConfirmPause(false)}>Cancel</CampaignButton>
+            <CampaignButton size="md" variant="primary" disabled={busy}
+              onClick={() => { setConfirmPause(false); void setStatus("paused", "Campaign paused", "active"); }}>Pause campaign</CampaignButton>
+          </div>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent className="max-w-[440px] gap-2 rounded-xl p-6">

@@ -5,7 +5,7 @@ import { Check, Clock, Pencil, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
-import { spotsFor } from "@/lib/creative";
+import { campaignAssetLabel, spotsFor } from "@/lib/creative";
 import { AppLayout } from "@/components/AppLayout";
 import { campaignMoney, type Booking, type Campaign } from "@/components/campaigns/campaignData";
 import { CreativePicker, type Creative } from "@/components/booking/CreativePicker";
@@ -27,13 +27,17 @@ const fmtLen = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)
 
 /** A preview of the picked ad, with its length on top. */
 function AdThumb({ creative }: { creative: Creative }) {
-  const url = useMemo(() => URL.createObjectURL(creative.file), [creative.file]);
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const uploadUrl = useMemo(
+    () => (creative.kind === "upload" ? URL.createObjectURL(creative.file) : null),
+    [creative],
+  );
+  useEffect(() => () => { if (uploadUrl) URL.revokeObjectURL(uploadUrl); }, [uploadUrl]);
+  const url = creative.kind === "upload" ? uploadUrl : creative.asset.signed_url;
   return (
     <div className="relative aspect-video w-40 shrink-0 overflow-hidden rounded-lg bg-[#1a1d25]">
-      {creative.video
+      {url && (creative.video
         ? <video src={url} muted playsInline className="h-full w-full object-cover" />
-        : <img src={url} alt="" className="h-full w-full object-cover" />}
+        : <img src={url} alt="" className="h-full w-full object-cover" />)}
       <span className="absolute bottom-2 right-2 grid h-5 place-items-center rounded bg-[rgba(26,29,37,0.72)] px-1.5 text-xs font-medium text-white">
         {fmtLen(creative.seconds)}
       </span>
@@ -116,20 +120,33 @@ const ReviewRequest = () => {
     setSending(true);
     setSendError(null);
     try {
-      const form = new FormData();
-      form.append("campaign_id", String(draft.campaignId));
-      form.append("space_id", String(spaceId));
-      form.append("start_date", draft.start);
-      form.append("end_date", draft.end);
-      form.append("slots", JSON.stringify(body.slots));
-      form.append("asset", creative.file);
-      if (creative.video) form.append("asset_duration_seconds", String(creative.seconds));
-      const booking = await api.postMultipart<Created>("/api/bookings", form);
+      let booking: Created;
+      if (creative.kind === "pool") {
+        booking = await api.post<Created>("/api/bookings", {
+          campaign_id: draft.campaignId,
+          space_id: spaceId,
+          start_date: draft.start,
+          end_date: draft.end,
+          slots: body.slots,
+          campaign_asset_id: creative.asset.id,
+        });
+      } else {
+        const form = new FormData();
+        form.append("campaign_id", String(draft.campaignId));
+        form.append("space_id", String(spaceId));
+        form.append("start_date", draft.start);
+        form.append("end_date", draft.end);
+        form.append("slots", JSON.stringify(body.slots));
+        form.append("asset", creative.file);
+        if (creative.video) form.append("asset_duration_seconds", String(creative.seconds));
+        booking = await api.postMultipart<Created>("/api/bookings", form);
+      }
       const finalTotal = Number(booking.total_price) || total;
       clearDraft(spaceId);
       setSent({ booking, total: finalTotal, walletAfter: wallet != null ? wallet - finalTotal : null });
       void queryClient.invalidateQueries({ queryKey: ["bookings"] });
       void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      void queryClient.invalidateQueries({ queryKey: ["campaign-assets", draft.campaignId] });
       if (booking.price_adjusted) {
         toast.info(`The price changed to ${fmtPrice(finalTotal)} because your video measured ${booking.measured_duration_seconds} seconds.`, { duration: 10_000 });
       }
@@ -213,7 +230,9 @@ const ReviewRequest = () => {
                     <div className="flex flex-col gap-1">
                       <span className="text-xs leading-4 text-[#656972]">Ad</span>
                       <b className="flex items-center gap-2 text-sm font-medium leading-5">
-                        <span className="max-w-[220px] truncate">{creative.file.name}</span>
+                        <span className="max-w-[220px] truncate">
+                          {creative.kind === "upload" ? creative.file.name : campaignAssetLabel(creative.asset)}
+                        </span>
                         <button type="button" aria-label="Remove ad" onClick={() => setCreative(null)} className="grid h-6 w-6 place-items-center rounded-full text-[#656972] hover:bg-[#f1f2f7] hover:text-[#1a1d25]">
                           <X className="h-4 w-4" />
                         </button>
@@ -228,7 +247,7 @@ const ReviewRequest = () => {
               ) : (
                 <div className="flex flex-col gap-2">
                   <span className="text-sm font-medium leading-5">Ad for this request</span>
-                  <CreativePicker id="rq-ad" value={creative} onChange={setCreative} />
+                  <CreativePicker id="rq-ad" campaignId={draft.campaignId} value={creative} onChange={setCreative} />
                   <span className="text-xs leading-4 text-[#656972]">Dates: {fmtSpan(draft.start, draft.end)}</span>
                 </div>
               )}

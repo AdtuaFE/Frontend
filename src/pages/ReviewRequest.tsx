@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clock, Pencil, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { cn } from "@/lib/utils";
 import { campaignAssetLabel, spotsFor } from "@/lib/creative";
 import { ceilCents, floorCents, roundCents } from "@/lib/money";
@@ -145,6 +146,7 @@ const ReviewRequest = () => {
       const finalTotal = Number(booking.total_price) || total;
       clearDraft(spaceId);
       setSent({ booking, total: finalTotal, walletAfter: wallet != null ? wallet - finalTotal : null });
+      refreshActionItems(queryClient);
       void queryClient.invalidateQueries({ queryKey: ["bookings"] });
       void queryClient.invalidateQueries({ queryKey: ["wallet"] });
       void queryClient.invalidateQueries({ queryKey: ["campaign-assets", draft.campaignId] });

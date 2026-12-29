@@ -20,6 +20,7 @@ import {
 } from "@/components/campaigns/campaignData";
 import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import CampaignDetail from "@/pages/CampaignDetail";
 import { OfferDialog } from "@/components/campaigns/OfferDialog";
 import { CampaignAssetsSection } from "@/components/campaigns/CampaignAssetsSection";
@@ -226,6 +227,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
   const isPublic = campaign.visibility !== "private";
 
   const refresh = async () => {
+    refreshActionItems(queryClient);
     await queryClient.invalidateQueries({ queryKey: ["campaign", campaign.id] });
     await queryClient.invalidateQueries({ queryKey: ["campaigns"] });
   };
@@ -260,6 +262,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
     setBusy(true);
     try {
       await api.delete(`/api/campaigns/${campaign.id}`);
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["campaigns"] });
       campaignToast("Campaign deleted");
       navigate("/campaigns");

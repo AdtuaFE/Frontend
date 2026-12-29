@@ -55,7 +55,7 @@ export function CancelBookingDialog({
   const start = startDate.slice(0, 10);
   const end = endDate.slice(0, 10);
   const started = today >= start;
-  const fee = preview ? feeBreakdown(preview, booked) : null;
+  const fee = preview ? feeBreakdown(preview, booked, started) : null;
   const grace = !!preview && inGrace(preview);
   const notice = fee ? cancelNotice(fee, { started, grace, hoursToStart: hoursUntil(start) }) : null;
 

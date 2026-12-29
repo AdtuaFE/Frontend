@@ -22,6 +22,7 @@ import { fmtPrice } from "@/components/browse/browseData";
 import { pausedSlots } from "@/components/booking/heldNote";
 import { useAuth } from "@/context/AuthContext";
 import { api, ApiError } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { spotsFor } from "@/lib/creative";
 import { toast } from "sonner";
 import { AdvertiserBookingView } from "@/components/booking/AdvertiserBookingView";
@@ -343,10 +344,13 @@ const BookingDetail = () => {
   });
 
   // Swaps change the booking's has_pending_creative_review too, so both refresh together.
-  const invalidateAssets = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["booking-assets", Number(id)] }),
-    queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
-  ]);
+  const invalidateAssets = () => {
+    refreshActionItems(queryClient);
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["booking-assets", Number(id)] }),
+      queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
+    ]);
+  };
 
   const isBookingBroadcaster = !!user && !!booking && user.id === booking.broadcaster_id;
   const isBookingAdvertiser = !!user && !!campaign && user.id === campaign.advertiser_id;
@@ -361,6 +365,7 @@ const BookingDetail = () => {
     setCancelling(true);
     try {
       await api.patch(`/api/bookings/${booking.id}/status`, { status: "cancelled" });
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["booking", booking.id] });
       await queryClient.invalidateQueries({ queryKey: ["bookings"] });
       toast.success(isBookingAdvertiser ? "Request withdrawn" : "Booking cancelled");
@@ -376,6 +381,7 @@ const BookingDetail = () => {
     setBookingActioning(true);
     try {
       await api.patch(`/api/bookings/${booking.id}/status`, { status: pendingStatusAction });
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["booking", booking.id] });
       await queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] });
       toast.success(pendingStatusAction === "accepted" ? "Booking accepted" : "Booking rejected");
@@ -387,11 +393,14 @@ const BookingDetail = () => {
     }
   };
 
-  const refreshBooking = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
-    queryClient.invalidateQueries({ queryKey: ["bookings"] }),
-    queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] }),
-  ]);
+  const refreshBooking = () => {
+    refreshActionItems(queryClient);
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
+      queryClient.invalidateQueries({ queryKey: ["bookings"] }),
+      queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] }),
+    ]);
+  };
 
   const handleSlotReview = async (bs: BookingSlot, decision: "approved" | "rejected") => {
     if (!booking) return;

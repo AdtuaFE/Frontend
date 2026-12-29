@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { ROLE_LABEL, actionHref, deadlineLabel, describeAction, type ActionItem, type ActionList } from "./actions";
-import { pickOffer } from "@/components/campaigns/useOfferDeepLink";
+import { QueryClient } from "@tanstack/react-query";
+import { ACTIONS_KEY, ROLE_LABEL, actionHref, deadlineLabel, describeAction, refreshActionItems, type ActionItem, type ActionList } from "./actions";
+import { resolveOfferLink } from "@/components/campaigns/useOfferDeepLink";
 import type { Offer } from "@/components/campaigns/campaignData";
 
 const item = (over: Partial<ActionItem>): ActionItem => ({
@@ -86,14 +87,36 @@ describe("Needs your action", () => {
 });
 
 describe("offer deep link", () => {
-  const offers = [{ id: 9 }, { id: 12 }] as Offer[];
+  const offers = [
+    { id: 9, status: "pending" }, { id: 12, status: "accepted" }, { id: 13, status: "rejected" },
+    { id: 14, status: "cancelled" }, { id: 15, status: "expired" },
+  ] as Offer[];
+  const gone = { message: "That offer isn't available any more." };
   it("opens the offer the link points at", () => {
-    expect(pickOffer("9", offers)?.id).toBe(9);
+    expect(resolveOfferLink("9", offers)).toEqual({ offer: offers[0] });
   });
-  it("ignores a stale or malformed link", () => {
-    expect(pickOffer("99", offers)).toBeNull();
-    expect(pickOffer("9abc", offers)).toBeNull();
-    expect(pickOffer("", offers)).toBeNull();
-    expect(pickOffer(null, offers)).toBeNull();
+  it("doesn't open an offer you already answered", () => {
+    expect(resolveOfferLink("12", offers)).toEqual({ message: "You already accepted that offer." });
+    expect(resolveOfferLink("13", offers)).toEqual({ message: "You already declined that offer." });
+  });
+  it("doesn't open one that was taken back or ran out", () => {
+    expect(resolveOfferLink("14", offers)).toEqual(gone);
+    expect(resolveOfferLink("15", offers)).toEqual(gone);
+  });
+  it("ignores an unknown or malformed link", () => {
+    expect(resolveOfferLink("99", offers)).toEqual(gone);
+    expect(resolveOfferLink("9abc", offers)).toEqual(gone);
+    expect(resolveOfferLink("", offers)).toEqual(gone);
+  });
+});
+
+describe("refreshing the list", () => {
+  it("marks the list out of date and leaves other queries alone", () => {
+    const client = new QueryClient();
+    client.setQueryData(ACTIONS_KEY, response);
+    client.setQueryData(["bookings"], []);
+    refreshActionItems(client);
+    expect(client.getQueryState(ACTIONS_KEY)?.isInvalidated).toBe(true);
+    expect(client.getQueryState(["bookings"])?.isInvalidated).toBe(false);
   });
 });

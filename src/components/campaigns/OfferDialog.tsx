@@ -12,6 +12,7 @@ import { slotLabel, useBookingPlaces } from "./useBookingPlaces";
 import { useDebounced } from "@/hooks/use-debounced";
 import { spotsFor } from "@/lib/creative";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 
 type AcceptSlot = {
   slot_id: number;
@@ -85,13 +86,16 @@ export function OfferDialog({ campaign, offer, offers, onClose }: {
   const total = upToDate && preview.data ? preview.data.spaces.reduce((n, s) => n + Number(s.total_price), 0) : null;
   const overBudget = total != null && walletAvailable != null && total > walletAvailable;
 
-  const refresh = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["campaign-offers", campaign.id] }),
-    queryClient.invalidateQueries({ queryKey: ["campaign-assets", campaign.id] }),
-    queryClient.invalidateQueries({ queryKey: ["offer-holds"] }),
-    queryClient.invalidateQueries({ queryKey: ["bookings"] }),
-    queryClient.invalidateQueries({ queryKey: ["wallet"] }),
-  ]);
+  const refresh = () => {
+    refreshActionItems(queryClient);
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["campaign-offers", campaign.id] }),
+      queryClient.invalidateQueries({ queryKey: ["campaign-assets", campaign.id] }),
+      queryClient.invalidateQueries({ queryKey: ["offer-holds"] }),
+      queryClient.invalidateQueries({ queryKey: ["bookings"] }),
+      queryClient.invalidateQueries({ queryKey: ["wallet"] }),
+    ]);
+  };
 
   const accept = async () => {
     if (!offer) return;

@@ -13,6 +13,7 @@ import { EditCampaignModal, type CampaignFields } from "@/components/EditCampaig
 import { SubmitOfferModal } from "@/components/SubmitOfferModal";
 import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { fmt } from "@/lib/utils";
 import { fmtPrice } from "@/components/browse/browseData";
 import { toast } from "sonner";
@@ -127,14 +128,17 @@ const CampaignDetail = () => {
   const showAdvertiserView = isOwner;
   const showBroadcasterView = isBroadcaster && !isOwner;
 
-  const invalidateOffers = () =>
-    queryClient.invalidateQueries({ queryKey: ["campaign-offers", Number(id)] });
+  const invalidateOffers = () => {
+    refreshActionItems(queryClient);
+    return queryClient.invalidateQueries({ queryKey: ["campaign-offers", Number(id)] });
+  };
 
   const handleStatusChange = async (newStatus: string) => {
     if (!campaign) return;
     setStatusLoading(true);
     try {
       await api.patch(`/api/campaigns/${campaign.id}/status`, { status: newStatus });
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["campaign", campaign.id] });
       await queryClient.invalidateQueries({ queryKey: ["campaigns"] });
       toast.success(`Campaign ${newStatus}`);
@@ -149,6 +153,7 @@ const CampaignDetail = () => {
     if (!campaign) return;
     try {
       await api.delete(`/api/campaigns/${campaign.id}`);
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["campaigns"] });
       toast.success("Campaign deleted");
       navigate("/dashboard");

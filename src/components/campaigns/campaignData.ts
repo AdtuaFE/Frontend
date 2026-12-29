@@ -2,6 +2,7 @@
 // money math the campaign pages share.
 
 import { cancelledStatus, hasTurnedDownSlot } from "@/components/booking/bookingStatus";
+import { roundCents } from "@/lib/money";
 
 export type CampaignStatus = "draft" | "active" | "paused" | "completed" | "archived";
 
@@ -103,17 +104,18 @@ export function scheduleNote(start: string, end: string, today = new Date()): st
 /* ---------- money ---------- */
 
 export function fmtMoney(n: number): string {
-  return n.toLocaleString("en-US", {
+  const rounded = roundCents(n);
+  return rounded.toLocaleString("en-US", {
     style: "currency",
     currency: "USD",
-    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
     maximumFractionDigits: 2,
   });
 }
 
 /** Campaign pages show cents and tabular figures: $183.00. The shared fmtMoney above stays as is. */
 export function fmtCampaignMoney(n: number): string {
-  return n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return roundCents(n).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /**
@@ -143,13 +145,11 @@ export function campaignMoney(budget: number, bookings: Booking[], today = new D
       booked += price * (1 - ran);
     }
   }
-  const round = (n: number) => Math.round(n * 100) / 100;
-  return {
-    spent: round(spent),
-    booked: round(booked),
-    waiting: round(waiting),
-    left: round(Math.max(0, budget - spent - booked - waiting)),
-  };
+  spent = roundCents(spent);
+  booked = roundCents(booked);
+  waiting = roundCents(waiting);
+  // Taken from the rounded parts, so the four amounts on screen add up to the budget.
+  return { spent, booked, waiting, left: roundCents(Math.max(0, budget - spent - booked - waiting)) };
 }
 
 /* ---------- table rows ---------- */

@@ -3,6 +3,7 @@
 // is five rows: pausing or releasing it means one call per row, and its preview is their sum.
 
 import { api, ApiError } from "@/lib/api";
+import { exact, roundCents } from "@/lib/money";
 
 /** What a cancel or release would move right now. Previews write nothing. */
 export type MoneyPreview = {
@@ -43,13 +44,11 @@ export const cancelBooking = (bookingId: number, expectedFee: number) =>
 /** The backend's 409: the fee went up since the preview, or the booking changed meanwhile. Nothing was done. */
 export const isConflict = (err: unknown) => err instanceof ApiError && err.status === 409;
 
-const cents = (n: number) => Math.round(n * 100) / 100;
-
-/** One time slot's preview: the sum of its weekday rows. They share a booking, so one deadline. */
+/** One time slot's preview: the exact sum of its weekday rows, rounded only when shown. They share a booking, so one deadline. */
 export function sumPreviews(previews: MoneyPreview[]): MoneyPreview {
   return {
-    advertiser_refund: cents(previews.reduce((n, p) => n + (Number(p.advertiser_refund) || 0), 0)),
-    broadcaster_credit: cents(previews.reduce((n, p) => n + (Number(p.broadcaster_credit) || 0), 0)),
+    advertiser_refund: exact(previews.reduce((n, p) => n + (Number(p.advertiser_refund) || 0), 0)),
+    broadcaster_credit: exact(previews.reduce((n, p) => n + (Number(p.broadcaster_credit) || 0), 0)),
     grace_deadline: previews.find(p => p.grace_deadline)?.grace_deadline ?? null,
   };
 }
@@ -77,14 +76,20 @@ export type FeeBreakdown = {
  * Splits a preview into the sheet's rows. The backend sends what goes back to the advertiser and
  * what the broadcaster keeps; together they are everything not yet played, so the broadcaster's
  * part is the fee. `booked` is the value of the time slots being given up.
+ *
+ * The rows are whole cents that add up on screen: played + fee + refund is the booked value to the
+ * nearest cent. Under half a cent of difference is rounding, not something that played.
  */
 export function feeBreakdown(p: MoneyPreview, booked: number): FeeBreakdown {
-  const refund = cents(Number(p.advertiser_refund) || 0);
-  const fee = cents(Number(p.broadcaster_credit) || 0);
-  const left = cents(refund + fee);
-  const played = Math.max(0, cents(booked - left));
-  const feePct = left > 0 ? Math.round((fee / left) * 100) : 0;
-  return { left, played, fee, refund, feePct };
+  const rawFee = Number(p.broadcaster_credit) || 0;
+  const rawLeft = exact((Number(p.advertiser_refund) || 0) + rawFee);
+  const total = roundCents(Math.max(booked, rawLeft));
+  const fee = roundCents(rawFee);
+  const refund = roundCents(rawLeft - rawFee);
+  const feePct = rawLeft > 0 ? Math.round((rawFee / rawLeft) * 100) : 0;
+  const played = exact(booked - rawLeft) >= 0.005 ? roundCents(total - fee - refund) : 0;
+  if (played > 0) return { left: roundCents(total - played), played, fee, refund, feePct };
+  return { left: total, played: 0, fee, refund: roundCents(total - fee), feePct };
 }
 
 /** Still inside the free window. */

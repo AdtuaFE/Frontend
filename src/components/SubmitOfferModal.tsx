@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { fmtPrice } from "@/components/browse/browseData";
 import { toast } from "sonner";
 
 type Screen = {
@@ -343,7 +344,7 @@ export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudge
                 {selectedCount} space{selectedCount > 1 ? "s" : ""} · Total proposed
               </span>
               <span className={overBudget ? "text-red-600 font-medium" : "font-medium"}>
-                ${totalProposed.toLocaleString()}
+                {fmtPrice(totalProposed)}
                 {overBudget && <span className="ml-1.5 text-xs">exceeds budget</span>}
               </span>
             </div>

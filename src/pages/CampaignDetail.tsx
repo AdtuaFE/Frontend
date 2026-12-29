@@ -14,6 +14,7 @@ import { SubmitOfferModal } from "@/components/SubmitOfferModal";
 import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
 import { fmt } from "@/lib/utils";
+import { fmtPrice } from "@/components/browse/browseData";
 import { toast } from "sonner";
 
 type Campaign = CampaignFields & {
@@ -83,13 +84,13 @@ function OfferSpaceList({ spaces }: { spaces: OfferSpace[] }) {
       {spaces.map((s, i) => (
         <div key={i} className="flex items-center justify-between text-sm">
           <span className="text-foreground">{s.space_name ?? `Space #${s.space_id}`}</span>
-          <span className="font-medium">${s.proposed_price.toLocaleString()}</span>
+          <span className="font-medium">{fmtPrice(s.proposed_price)}</span>
         </div>
       ))}
       {spaces.length > 1 && (
         <div className="flex items-center justify-between text-sm border-t pt-1.5 mt-1.5">
           <span className="text-muted-foreground">Total</span>
-          <span className="font-semibold">${total.toLocaleString()}</span>
+          <span className="font-semibold">{fmtPrice(total)}</span>
         </div>
       )}
     </div>

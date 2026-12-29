@@ -13,6 +13,7 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { spotsFor } from "@/lib/creative";
 import { useDebounced } from "@/hooks/use-debounced";
+import { exact } from "@/lib/money";
 
 export type Screen = { id: number; space_id: number; label: string; is_active: boolean };
 
@@ -128,7 +129,7 @@ export function groupDayPrice(g: SlotGroup, plays: number, adSeconds: number): n
   return each.reduce((a, b) => a + b, 0) / each.length;
 }
 
-/** Dates in range this group plays on, and what it costs across them. */
+/** Dates in range this group plays on, and what it costs across them (not rounded, so it can be added up). */
 export function groupAmount(g: SlotGroup, plays: number, adSeconds: number, start: string, end: string) {
   const spots = plays * spotsFor(adSeconds);
   let amount = 0;
@@ -138,7 +139,7 @@ export function groupAmount(g: SlotGroup, plays: number, adSeconds: number, star
     days += n;
     amount += n * spots * perSpot(s);
   }
-  return { amount: Math.round(amount * 100) / 100, days };
+  return { amount: exact(amount), days };
 }
 
 /** Price of one 15-second play in the group's cheapest slot (used for "From $X a play"). */

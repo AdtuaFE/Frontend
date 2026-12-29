@@ -1,3 +1,4 @@
+import { WHOLE_CENTS_ERROR, isWholeCents } from "@/lib/money";
 /**
  * Draft model for the Add Space flow.
  *
@@ -229,6 +230,8 @@ export function slotErrors(slots: TimeSlot[]): Record<string, string> {
     const price = Number(slot.pricePerDay);
     if (!slot.pricePerDay.trim() || !Number.isFinite(price) || price <= 0) {
       errors[`slot.${slot.id}`] = "Set a price above $0";
+    } else if (!isWholeCents(slot.pricePerDay)) {
+      errors[`slot.${slot.id}`] = WHOLE_CENTS_ERROR;
     }
 
     const start = toMinutes(slot.startTime);

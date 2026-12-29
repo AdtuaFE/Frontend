@@ -24,6 +24,27 @@ describe("feeBreakdown", () => {
     const b = feeBreakdown({ advertiser_refund: 180, broadcaster_credit: 0, grace_deadline: null }, 179.99);
     expect(b).toMatchObject({ fee: 0, feePct: 0, played: 0, refund: 180 });
   });
+
+  it("doesn't call a rounding leftover played, and the rows still add up", () => {
+    // Each part rounds down to $1.00, but together they are the whole $2.01 booking.
+    expect(feeBreakdown({ advertiser_refund: 1.0044, broadcaster_credit: 1.0044, grace_deadline: null }, 2.0088)).toEqual({
+      left: 2.01, played: 0, fee: 1, refund: 1.01, feePct: 50,
+    });
+  });
+
+  it("always adds up to the booked value in whole cents", () => {
+    for (let i = 0; i < 5000; i++) {
+      const booked = ((i * 7919) % 100_003) / 3333;
+      const left = booked * (((i * 31) % 101) / 100);
+      const fee = left * (((i * 17) % 73) / 72);
+      const b = feeBreakdown({ advertiser_refund: left - fee, broadcaster_credit: fee, grace_deadline: null }, booked);
+      const c = (n: number) => Math.round(n * 100);
+      expect(c(b.played) + c(b.fee) + c(b.refund)).toBe(c(booked));
+      expect(c(b.left)).toBe(c(b.fee) + c(b.refund));
+      expect(Math.min(b.played, b.fee, b.refund)).toBeGreaterThanOrEqual(0);
+      expect(Math.abs(b.refund - (left - fee))).toBeLessThan(0.0151);
+    }
+  });
 });
 
 describe("cancelNotice", () => {
@@ -75,11 +96,13 @@ describe("grace window", () => {
 });
 
 describe("sumPreviews", () => {
-  it("adds a time slot's weekday rows to the cent and keeps the deadline", () => {
+  it("adds a time slot's weekday rows exactly and keeps the deadline", () => {
     const row = { advertiser_refund: 10.47, broadcaster_credit: 8.73, grace_deadline: "2026-12-05T23:30:20.854Z" };
     expect(sumPreviews([row, row, row, row, row])).toEqual({
       advertiser_refund: 52.35, broadcaster_credit: 43.65, grace_deadline: "2026-12-05T23:30:20.854Z",
     });
+    const third = { ...row, advertiser_refund: 1.0044444444 };
+    expect(sumPreviews([third, third]).advertiser_refund).toBe(2.0088888888);
     expect(sumPreviews([])).toEqual({ advertiser_refund: 0, broadcaster_credit: 0, grace_deadline: null });
   });
 });

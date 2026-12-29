@@ -18,8 +18,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AppLayout } from "@/components/AppLayout";
 import { fmtMoney } from "@/components/campaigns/campaignData";
+import { fmtPrice } from "@/components/browse/browseData";
+import { pausedSlots } from "@/components/booking/heldNote";
 import { useAuth } from "@/context/AuthContext";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 import { spotsFor } from "@/lib/creative";
 import { toast } from "sonner";
 import { AdvertiserBookingView } from "@/components/booking/AdvertiserBookingView";
@@ -37,6 +39,8 @@ type BookingSlot = {
   daily_playbacks_allocated: number;
   reserved_price: number | string;
   status: SlotStatus;
+  /** Paused by the advertiser's campaign pause (true) rather than on its own (false). */
+  auto_held?: boolean;
 };
 
 const SLOT_STATUS: Record<SlotStatus, { label: string; cn: string }> = {
@@ -287,10 +291,13 @@ const BookingDetail = () => {
     enabled: !!id,
   });
 
-  const { data: campaign } = useQuery<Campaign>({
+  const { data: campaign, isPending: campaignPending } = useQuery<Campaign>({
     queryKey: ["campaign", booking?.campaign_id],
     queryFn: () => api.get<Campaign>(`/api/campaigns/${booking!.campaign_id}`),
     enabled: !!booking,
+    // An owner gets 404 here while the campaign is paused (only public, active campaigns are shown to
+    // them). Retrying a 4xx would only delay the page; network and server errors still retry.
+    retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 3,
   });
 
   const { data: space } = useQuery<Space>({
@@ -595,6 +602,8 @@ const BookingDetail = () => {
 
   const canCancel = booking.status === "pending" && isBookingAdvertiser;
   const bookingSlots = booking.booking_slots ?? [];
+  // Owner side: why a time slot reads "Ads paused" (the campaign pause, or the advertiser's own pause).
+  const paused = pausedSlots(bookingSlots);
   const turnedDown = bookingSlots.filter(bs => bs.status === "rejected");
   // A slot holds 15-second spots; with the ad's length known, show them as plays.
   const activeAsset = assets.find(a => a.status === "active");
@@ -863,7 +872,7 @@ const BookingDetail = () => {
           <Field label="End date" value={booking.end_date} />
           <Field label="Agreed CPM" value={booking.agreed_cpm != null ? `$${booking.agreed_cpm}` : null} />
           <Field label="Total price"
-            value={booking.total_price != null ? `$${booking.total_price.toLocaleString()}` : null} />
+            value={booking.total_price != null ? fmtPrice(Number(booking.total_price)) : null} />
           {bookingSlots.length > 0 && (
             <div className="col-span-2 sm:col-span-3">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Time slots</p>
@@ -880,6 +889,17 @@ const BookingDetail = () => {
                   );
                 })}
               </div>
+              {/* Only once we know this isn't the advertiser's own booking: a self-booking switches to the advertiser view when the campaign loads. */}
+              {!campaignPending && paused.byCampaign.length > 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  The advertiser paused this campaign, so its ads on {paused.byCampaign.map(id => slotName(id)).join(", ")} are paused too. The time slots stay reserved for this booking.
+                </p>
+              )}
+              {!campaignPending && paused.byAdvertiser.length > 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  The advertiser paused ads on {paused.byAdvertiser.map(id => slotName(id)).join(", ")}. The time slots stay reserved for this booking.
+                </p>
+              )}
             </div>
           )}
         </div>

@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { ApiError } from "@/lib/api";
 import {
   ago, cancelNotice, daysBetween, feeBreakdown, hoursUntil, inGrace, isConflict, joinNames, previewWentStale, runOnRows,
-  startsIn, sumPreviews,
+  slotActivity, startsIn, sumPreviews, timeSlotNames,
 } from "./slotActions";
 
 describe("feeBreakdown", () => {
@@ -114,5 +114,31 @@ describe("wording helpers", () => {
     expect(startsIn("2026-12-07", "2026-12-06")).toBe("Starts tomorrow");
     expect(startsIn("2026-12-12", "2026-12-06")).toBe("Starts in 6 days");
     expect(startsIn("2026-12-06", "2026-12-06")).toBe("Starts today");
+  });
+});
+
+describe("time slot names in sentences", () => {
+  it("adds days and hours only when two time slots share a label", () => {
+    expect(timeSlotNames([
+      { label: "Evening", schedule: "Fri, 3 to 6 PM UTC" },
+      { label: "Evening", schedule: "Sun, 6 to 8 PM UTC" },
+      { label: "Lunch", schedule: "Mon to Fri, 11 AM to 2 PM UTC" },
+    ])).toEqual(["Evening (Fri, 3 to 6 PM UTC)", "Evening (Sun, 6 to 8 PM UTC)", "Lunch"]);
+    expect(timeSlotNames([{ label: "Lunch", schedule: "" }])).toEqual(["Lunch"]);
+  });
+});
+
+describe("time slot activity", () => {
+  const rows = [
+    { name: "Evening (Fri, 3 to 6 PM UTC)", statuses: ["released"], paused: false },
+    { name: "Evening (Sun, 6 to 8 PM UTC)", statuses: ["held"], paused: true },
+    { name: "Lunch", statuses: ["approved"], paused: false },
+  ];
+  it("lists releases and pauses on a running booking", () => {
+    expect(slotActivity(rows, false)).toEqual(["Evening (Fri, 3 to 6 PM UTC) released", "Ads paused on Evening (Sun, 6 to 8 PM UTC)"]);
+  });
+  it("doesn't list each released row on a cancelled booking (the cancel released them)", () => {
+    const cancelled = rows.map(r => ({ ...r, statuses: ["released"], paused: false }));
+    expect(slotActivity(cancelled, true)).toEqual([]);
   });
 });

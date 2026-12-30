@@ -79,10 +79,14 @@ export type FeeBreakdown = {
  *
  * The rows are whole cents that add up on screen: played + fee + refund is the booked value to the
  * nearest cent. Under half a cent of difference is rounding, not something that played.
+ *
+ * Before the start date nothing can have played, so there the preview alone says what's left:
+ * `booked` can be a cent higher when the backend rounded an earlier release.
  */
-export function feeBreakdown(p: MoneyPreview, booked: number): FeeBreakdown {
+export function feeBreakdown(p: MoneyPreview, bookedValue: number, started = true): FeeBreakdown {
   const rawFee = Number(p.broadcaster_credit) || 0;
   const rawLeft = exact((Number(p.advertiser_refund) || 0) + rawFee);
+  const booked = started ? bookedValue : rawLeft;
   const total = roundCents(Math.max(booked, rawLeft));
   const fee = roundCents(rawFee);
   const refund = roundCents(rawLeft - rawFee);
@@ -141,11 +145,13 @@ export function timeSlotNames(slots: { label: string; schedule: string }[]): str
  * Activity entries for time slots that were released or paused. Neither carries a timestamp, so they
  * have no time. A cancelled booking releases every live row itself, so its rows aren't listed one by
  * one: "Cancelled" already says it, and they'd read as if each was released by hand.
+ * Days dropped or moved before the approval don't count: the rest of the time slot was still released.
  */
 export function slotActivity(rows: { name: string; statuses: string[]; paused: boolean }[], cancelled: boolean): string[] {
   const out: string[] = [];
   for (const r of rows) {
-    if (!cancelled && r.statuses.length > 0 && r.statuses.every(s => s === "released")) out.push(`${r.name} released`);
+    const kept = r.statuses.filter(s => s !== "dropped" && s !== "rescheduled");
+    if (!cancelled && kept.length > 0 && kept.every(s => s === "released")) out.push(`${r.name} released`);
     else if (r.paused) out.push(`Ads paused on ${r.name}`);
   }
   return out;

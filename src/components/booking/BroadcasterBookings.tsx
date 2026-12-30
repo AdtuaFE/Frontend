@@ -36,7 +36,17 @@ function StatusText({ status }: { status: AdvertiserStatus }) {
 }
 
 /** What the broadcaster sees on Bookings: requests waiting on them first, then approved and past ones. */
-export function BroadcasterBookings({ bookings }: { bookings: BroadcasterBooking[] }) {
+export function BroadcasterBookings({ bookings, title = "Bookings", titleLevel = 1, selfIds, openId, onOpened }: {
+  bookings: BroadcasterBooking[];
+  title?: string;
+  /** 2 when the page has its own heading (dual-role users). */
+  titleLevel?: 1 | 2;
+  /** Requests from the user's own campaigns, tagged "Your own booking". */
+  selfIds?: ReadonlySet<number>;
+  /** A request to open straight away (from a `?open=` link); onOpened runs once it's handled. */
+  openId?: number | null;
+  onOpened?: () => void;
+}) {
   const navigate = useNavigate();
   const [tab, setTab] = useState<Tab>("all");
   const [query, setQuery] = useState("");
@@ -82,13 +92,25 @@ export function BroadcasterBookings({ bookings }: { bookings: BroadcasterBooking
     if (status === "waiting") setOpen(b); else navigate(`/bookings/${b.id}`);
   };
 
+  // A link to one request: open its review sheet if it's waiting on you, otherwise go to its
+  // booking page (replacing the link, so Back doesn't bounce you there again).
+  useEffect(() => {
+    if (openId == null) return;
+    const row = rows.find(r => r.b.id === openId);
+    if (row?.status === "waiting") { setOpen(row.b); onOpened?.(); }
+    else navigate(`/bookings/${openId}`, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per link
+  }, [openId]);
+
+  const ownTag = (b: BroadcasterBooking) => selfIds?.has(b.id) && <TonePill tone="brand">Your own booking</TonePill>;
+
   const Card = ({ b }: { b: BroadcasterBooking }) => {
     const left = hoursLeftLabel(b.created_at);
     const p = place(b);
     return (
       <button type="button" onClick={() => setOpen(b)} className={cn(cardCn, "flex min-w-0 flex-col gap-4 p-4 text-left transition-colors hover:border-[#3a47c2] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#3a47c2]")}>
         <div className="flex items-center justify-between gap-3">
-          <span className="truncate text-sm font-medium leading-5 text-[#1a1d25]">{who(b)}</span>
+          <span className="flex min-w-0 items-center gap-2"><span className="truncate text-sm font-medium leading-5 text-[#1a1d25]">{who(b)}</span>{ownTag(b)}</span>
           <TonePill tone={left.tone}><Clock aria-hidden className="mr-1 h-3 w-3" />{left.text}</TonePill>
         </div>
         <div className="flex flex-col gap-1">
@@ -125,7 +147,7 @@ export function BroadcasterBookings({ bookings }: { bookings: BroadcasterBooking
                 <td className={tdCn}>
                   <span className="flex items-center gap-3">
                     <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-[#f2f5ff] text-xs font-medium text-[#3a47c2]">{initials(who(b))}</span>
-                    <span className="min-w-0"><b className="block truncate font-medium text-[#1a1d25]">{who(b)}</b><span className="mt-1 block truncate text-xs leading-4 text-[#656972]">{p.screen || p.name}</span></span>
+                    <span className="min-w-0"><span className="flex items-center gap-2"><b className="block truncate font-medium text-[#1a1d25]">{who(b)}</b>{ownTag(b)}</span><span className="mt-1 block truncate text-xs leading-4 text-[#656972]">{p.screen || p.name}</span></span>
                   </span>
                 </td>
                 <td className={tdCn}>{slotNames(b)}</td>
@@ -168,7 +190,9 @@ export function BroadcasterBookings({ bookings }: { bookings: BroadcasterBooking
   return (
     <div className="flex min-w-0 flex-col gap-6 pb-14 pt-2 text-[#1a1d25]">
       <div className="flex flex-wrap items-center justify-between gap-4">
-        <h1 className="m-0 text-2xl font-semibold leading-8 tracking-[-0.01em]">Bookings</h1>
+        {titleLevel === 1
+          ? <h1 className="m-0 text-2xl font-semibold leading-8 tracking-[-0.01em]">{title}</h1>
+          : <h2 className="m-0 text-xl font-semibold leading-7">{title}</h2>}
         <div role="group" aria-label="Show" className="inline-flex overflow-hidden rounded-lg border border-[#f1f2f7]">
           {tabs.map((t, i) => (
             <button key={t.key} type="button" aria-pressed={tab === t.key} onClick={() => setTab(t.key)}

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { spotsFor } from "@/lib/creative";
 import { useDebounced } from "@/hooks/use-debounced";
 import { fmtMoney } from "@/components/campaigns/campaignData";
@@ -229,6 +230,7 @@ export function CreateBookingModal({ open, onOpenChange, space, defaultCampaignI
         if (creative!.video) form.append("asset_duration_seconds", String(creative!.seconds));
         booking = await api.postMultipart<CreatedBooking>("/api/bookings", form);
       }
+      refreshActionItems(queryClient);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["bookings"] }),
         queryClient.invalidateQueries({ queryKey: ["wallet"] }),

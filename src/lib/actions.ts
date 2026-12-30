@@ -2,7 +2,7 @@
 // The backend sorts it (soonest deadline first, then items with no deadline) and tags each item
 // with its role; the frontend keeps that order and only turns items into rows and links.
 
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { fmtRange } from "@/components/campaigns/campaignData";
 import { fmtPrice } from "@/components/browse/browseData";
@@ -60,6 +60,14 @@ export function useActionItems(enabled: boolean, opts: { refetchOnMount?: boolea
     retry: 1,
     ...opts,
   });
+}
+
+/**
+ * Call after anything that can add or settle an item (an answer, a new ad, a new request), so the
+ * nav count is right on the page you're on. Not awaited: nobody should wait for a count.
+ */
+export function refreshActionItems(queryClient: QueryClient): void {
+  void queryClient.invalidateQueries({ queryKey: ACTIONS_KEY });
 }
 
 /** Where each item is resolved. */

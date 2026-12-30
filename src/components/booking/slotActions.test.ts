@@ -20,6 +20,15 @@ describe("feeBreakdown", () => {
     });
   });
 
+  it("shows nothing as played before the start date, even when an earlier release left a cent over", () => {
+    // Seen on staging: $19.0457 of time slots left after a release, $19.04 back, never played.
+    const p = { advertiser_refund: 19.04, broadcaster_credit: 0, grace_deadline: null };
+    expect(feeBreakdown(p, 19.045714285714286, false)).toEqual({ left: 19.04, played: 0, fee: 0, refund: 19.04, feePct: 0 });
+    // With a fee, the rows still add up to what's left.
+    expect(feeBreakdown({ ...p, advertiser_refund: 12.7, broadcaster_credit: 6.34 }, 19.045714285714286, false))
+      .toEqual({ left: 19.04, played: 0, fee: 6.34, refund: 12.7, feePct: 33 });
+  });
+
   it("is free when the broadcaster keeps nothing, and never shows negative played", () => {
     const b = feeBreakdown({ advertiser_refund: 180, broadcaster_credit: 0, grace_deadline: null }, 179.99);
     expect(b).toMatchObject({ fee: 0, feePct: 0, played: 0, refund: 180 });
@@ -159,6 +168,13 @@ describe("time slot activity", () => {
   ];
   it("lists releases and pauses on a running booking", () => {
     expect(slotActivity(rows, false)).toEqual(["Evening (Fri, 3 to 6 PM UTC) released", "Ads paused on Evening (Sun, 6 to 8 PM UTC)"]);
+  });
+  it("lists a release when another day of the time slot was dropped or moved before", () => {
+    const slot = (statuses: string[]) => slotActivity([{ name: "Evening", statuses, paused: false }], false);
+    expect(slot(["released", "dropped"])).toEqual(["Evening released"]);
+    expect(slot(["rescheduled", "released"])).toEqual(["Evening released"]);
+    expect(slot(["dropped"])).toEqual([]);
+    expect(slot(["released", "approved"])).toEqual([]);
   });
   it("doesn't list each released row on a cancelled booking (the cancel released them)", () => {
     const cancelled = rows.map(r => ({ ...r, statuses: ["released"], paused: false }));

@@ -5,6 +5,7 @@ import { Wallet } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { api } from "@/lib/api";
+import { WHOLE_CENTS_ERROR, floorCents, isWholeCents } from "@/lib/money";
 import { fmtMoney } from "@/components/campaigns/campaignData";
 
 /**
@@ -27,6 +28,7 @@ export function WalletShortfall({ needed, available, what = "booking", note }: {
   const add = async () => {
     const value = Number(amount);
     if (!(value > 0)) { toast.error("Enter how much to add"); return; }
+    if (!isWholeCents(amount)) { toast.error(WHOLE_CENTS_ERROR); return; }
     setAdding(true);
     try {
       await api.post("/api/wallet/topup", { amount: value });
@@ -47,7 +49,7 @@ export function WalletShortfall({ needed, available, what = "booking", note }: {
           <p className="font-medium text-red-700">Not enough money in your wallet</p>
           <p className="text-red-700/80">
             {short != null
-              ? `This ${what} costs ${fmtMoney(needed!)} and your wallet has ${fmtMoney(available!)}.${note ? ` ${note}` : ""}`
+              ? `This ${what} costs ${fmtMoney(needed!)} and your wallet has ${fmtMoney(floorCents(available!))}.${note ? ` ${note}` : ""}`
               : "Your wallet doesn't have enough for this right now. Add money, then try again."}
           </p>
         </div>

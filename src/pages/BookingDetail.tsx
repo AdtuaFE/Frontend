@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, XCircle, CheckCircle, Plus, Upload, Film,
-  Archive, RefreshCw, Trash2, MessageSquare, Star, Clock,
+  Archive, RefreshCw, Trash2, MessageSquare, Star, Clock, AlertCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -18,12 +18,18 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AppLayout } from "@/components/AppLayout";
 import { fmtMoney } from "@/components/campaigns/campaignData";
+import { fmtPrice } from "@/components/browse/browseData";
+import { pausedSlots } from "@/components/booking/heldNote";
 import { useAuth } from "@/context/AuthContext";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { spotsFor } from "@/lib/creative";
 import { toast } from "sonner";
+import { AdvertiserBookingView } from "@/components/booking/AdvertiserBookingView";
+import { cardCn } from "@/components/booking/bookingUi";
+import { approvalCompletesBooking, missingActiveAd } from "@/components/booking/missingAd";
 
-type SlotStatus = "pending" | "approved" | "rejected" | "dropped" | "rescheduled" | "cancelled";
+type SlotStatus = "pending" | "approved" | "rejected" | "dropped" | "rescheduled" | "cancelled" | "held" | "released" | "completed";
 
 /**
  * A booked slot as GET /api/bookings/:id returns it (creating and listing bookings return fewer
@@ -35,6 +41,8 @@ type BookingSlot = {
   daily_playbacks_allocated: number;
   reserved_price: number | string;
   status: SlotStatus;
+  /** Paused by the advertiser's campaign pause (true) rather than on its own (false). */
+  auto_held?: boolean;
 };
 
 const SLOT_STATUS: Record<SlotStatus, { label: string; cn: string }> = {
@@ -44,6 +52,9 @@ const SLOT_STATUS: Record<SlotStatus, { label: string; cn: string }> = {
   dropped:     { label: "Dropped", cn: "bg-muted text-muted-foreground" },
   rescheduled: { label: "Moved", cn: "bg-muted text-muted-foreground" },
   cancelled:   { label: "Cancelled", cn: "bg-muted text-muted-foreground" },
+  held:        { label: "Ads paused", cn: "bg-muted text-muted-foreground" },
+  released:    { label: "Released", cn: "bg-muted text-muted-foreground" },
+  completed:   { label: "Completed", cn: "bg-muted text-muted-foreground" },
 };
 
 type Booking = {
@@ -57,6 +68,8 @@ type Booking = {
   agreed_cpm: number | null;
   total_price: number | null;
   created_at: string;
+  /** When the broadcaster approved; the free cancellation window runs 6 hours from here. */
+  accepted_at?: string | null;
   booking_slots?: BookingSlot[];
   /** A swapped-in ad is waiting for the broadcaster to approve it. */
   has_pending_creative_review?: boolean;
@@ -64,10 +77,10 @@ type Booking = {
   needs_resolution?: boolean;
 };
 
-type Campaign = { id: number; name: string; advertiser_id: number };
+type Campaign = { id: number; name: string; advertiser_id: number; status?: string };
 type Space = { id: number; name: string; city: string | null; region: string | null; country: string | null };
 type Screen = { id: number; space_id: number; label: string; is_active: boolean };
-type Slot = { id: number; label: string; day_of_week: number; start_time: string; end_time: string };
+type Slot = { id: number; screen_id?: number; label: string; day_of_week: number; start_time: string; end_time: string };
 
 type AssetStatus = "active" | "archived" | "pending_review" | "rejected";
 
@@ -155,14 +168,18 @@ function StarRating({ value, onChange }: { value: number; onChange: (v: number) 
 
 /**
  * Who can do what to an ad:
- * - active: the advertiser can archive it
- * - archived: the advertiser can make it active again or delete it
+ * - active: while the booking is still pending, the advertiser can archive it (once confirmed, swaps replace it on approval)
+ * - archived: on pending/accepted/active bookings, the advertiser can reactivate it or delete it if another active asset exists
  * - pending_review (a swap on an accepted booking): only the broadcaster acts, approving or rejecting it
  * - rejected: nobody; the old ad keeps playing, and the advertiser can upload another
  */
 function AssetCard({
   asset,
   viewer,
+  canArchive,
+  canReactivate,
+  reactivateTitle,
+  canDelete,
   actioning,
   onArchive,
   onActivate,
@@ -172,6 +189,10 @@ function AssetCard({
 }: {
   asset: Asset;
   viewer: "advertiser" | "broadcaster" | "other";
+  canArchive: boolean;
+  canReactivate: boolean;
+  reactivateTitle: string;
+  canDelete: boolean;
   actioning: boolean;
   onArchive: () => void;
   onActivate: () => void;
@@ -202,20 +223,24 @@ function AssetCard({
       <div className="px-3 py-2.5 flex items-center justify-between gap-2">
         <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${status.cn}`}>{status.label}</span>
 
-        {viewer === "advertiser" && asset.status === "active" && (
+        {viewer === "advertiser" && asset.status === "active" && canArchive && (
           <Button size="icon" variant="ghost" className={iconCn} disabled={actioning} onClick={onArchive} title="Archive">
             <Archive className="h-3.5 w-3.5" />
           </Button>
         )}
-        {viewer === "advertiser" && asset.status === "archived" && (
+        {viewer === "advertiser" && asset.status === "archived" && (canReactivate || canDelete) && (
           <div className="flex items-center gap-0.5">
-            <Button size="icon" variant="ghost" className={iconCn} disabled={actioning} onClick={onActivate} title="Make active">
-              <RefreshCw className="h-3.5 w-3.5" />
-            </Button>
-            <Button size="icon" variant="ghost" className={`${iconCn} text-red-500 hover:text-red-600 hover:bg-red-50`}
-              disabled={actioning} onClick={onDelete} title="Delete permanently">
-              <Trash2 className="h-3.5 w-3.5" />
-            </Button>
+            {canReactivate && (
+              <Button size="icon" variant="ghost" className={iconCn} disabled={actioning} onClick={onActivate} title={reactivateTitle} aria-label={reactivateTitle}>
+                <RefreshCw className="h-3.5 w-3.5" />
+              </Button>
+            )}
+            {canDelete && (
+              <Button size="icon" variant="ghost" className={`${iconCn} text-red-500 hover:text-red-600 hover:bg-red-50`}
+                disabled={actioning} onClick={onDelete} title="Delete permanently">
+                <Trash2 className="h-3.5 w-3.5" />
+              </Button>
+            )}
           </div>
         )}
         {viewer === "broadcaster" && asset.status === "pending_review" && (
@@ -268,10 +293,13 @@ const BookingDetail = () => {
     enabled: !!id,
   });
 
-  const { data: campaign } = useQuery<Campaign>({
+  const { data: campaign, isPending: campaignPending } = useQuery<Campaign>({
     queryKey: ["campaign", booking?.campaign_id],
     queryFn: () => api.get<Campaign>(`/api/campaigns/${booking!.campaign_id}`),
     enabled: !!booking,
+    // An owner gets 404 here while the campaign is paused (only public, active campaigns are shown to
+    // them). Retrying a 4xx would only delay the page; network and server errors still retry.
+    retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 3,
   });
 
   const { data: space } = useQuery<Space>({
@@ -297,6 +325,12 @@ const BookingDetail = () => {
   });
   const slots: Slot[] = slotQueries.flatMap(q => q.data ?? []);
 
+  const { data: spaceImages = [] } = useQuery<{ url: string; is_primary: boolean }[]>({
+    queryKey: ["space-images", booking?.space_id],
+    queryFn: () => api.get(`/api/spaces/${booking!.space_id}/images`),
+    enabled: !!booking,
+  });
+
   const { data: assets = [] } = useQuery<Asset[]>({
     queryKey: ["booking-assets", Number(id)],
     queryFn: () => api.get<Asset[]>(`/api/bookings/${id}/assets`),
@@ -310,10 +344,13 @@ const BookingDetail = () => {
   });
 
   // Swaps change the booking's has_pending_creative_review too, so both refresh together.
-  const invalidateAssets = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["booking-assets", Number(id)] }),
-    queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
-  ]);
+  const invalidateAssets = () => {
+    refreshActionItems(queryClient);
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["booking-assets", Number(id)] }),
+      queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
+    ]);
+  };
 
   const isBookingBroadcaster = !!user && !!booking && user.id === booking.broadcaster_id;
   const isBookingAdvertiser = !!user && !!campaign && user.id === campaign.advertiser_id;
@@ -328,9 +365,10 @@ const BookingDetail = () => {
     setCancelling(true);
     try {
       await api.patch(`/api/bookings/${booking.id}/status`, { status: "cancelled" });
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["booking", booking.id] });
       await queryClient.invalidateQueries({ queryKey: ["bookings"] });
-      toast.success("Booking cancelled");
+      toast.success(isBookingAdvertiser ? "Request withdrawn" : "Booking cancelled");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Cancel failed");
     } finally {
@@ -343,6 +381,7 @@ const BookingDetail = () => {
     setBookingActioning(true);
     try {
       await api.patch(`/api/bookings/${booking.id}/status`, { status: pendingStatusAction });
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["booking", booking.id] });
       await queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] });
       toast.success(pendingStatusAction === "accepted" ? "Booking accepted" : "Booking rejected");
@@ -354,11 +393,14 @@ const BookingDetail = () => {
     }
   };
 
-  const refreshBooking = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
-    queryClient.invalidateQueries({ queryKey: ["bookings"] }),
-    queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] }),
-  ]);
+  const refreshBooking = () => {
+    refreshActionItems(queryClient);
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
+      queryClient.invalidateQueries({ queryKey: ["bookings"] }),
+      queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] }),
+    ]);
+  };
 
   const handleSlotReview = async (bs: BookingSlot, decision: "approved" | "rejected") => {
     if (!booking) return;
@@ -386,6 +428,26 @@ const BookingDetail = () => {
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Couldn't drop the slot");
     } finally {
+      setSlotActioning(null);
+    }
+  };
+
+  // Drops several turned-down slots one after another (the API resolves one slot per call).
+  const handleDropMany = async (slotIds: number[]) => {
+    if (!booking) return;
+    const list = (booking.booking_slots ?? []).filter(bs => slotIds.includes(bs.slot_id));
+    setSlotActioning(list[0]?.slot_id ?? null);
+    let returned = 0;
+    try {
+      for (const bs of list) {
+        await api.post(`/api/bookings/${booking.id}/slots/${bs.slot_id}/resolve`, { action: "drop" });
+        returned += Number(bs.reserved_price) || 0;
+      }
+      toast.success(`Dropped. ${fmtMoney(returned)} went back to your wallet.`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Couldn't drop the time slot");
+    } finally {
+      await Promise.all([refreshBooking(), queryClient.invalidateQueries({ queryKey: ["wallet"] })]);
       setSlotActioning(null);
     }
   };
@@ -428,6 +490,7 @@ const BookingDetail = () => {
     try {
       const uploaded = await api.postMultipart<Asset>(`/api/bookings/${booking.id}/assets`, fd);
       await invalidateAssets();
+      void queryClient.invalidateQueries({ queryKey: ["campaign-assets", booking.campaign_id] });
       // On an accepted booking a new ad waits for the broadcaster; the current one keeps playing.
       if (uploaded.status === "pending_review") {
         toast.success("New ad sent for review", { description: "Your current ad keeps playing until the broadcaster approves it." });
@@ -459,9 +522,13 @@ const BookingDetail = () => {
     if (!booking) return;
     setAssetActioning(assetId);
     try {
-      await api.patch(`/api/bookings/${booking.id}/assets/${assetId}/activate`);
+      const updated = await api.patch<Asset>(`/api/bookings/${booking.id}/assets/${assetId}/activate`);
       await invalidateAssets();
-      toast.success("Asset activated");
+      if (updated.status === "pending_review") {
+        toast.success("Sent for review", { description: "Your current ad keeps playing until the broadcaster approves it." });
+      } else {
+        toast.success("Asset activated");
+      }
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Action failed");
     } finally {
@@ -545,9 +612,14 @@ const BookingDetail = () => {
 
   const canCancel = booking.status === "pending" && isBookingAdvertiser;
   const bookingSlots = booking.booking_slots ?? [];
+  // Owner side: why a time slot reads "Ads paused" (the campaign pause, or the advertiser's own pause).
+  const paused = pausedSlots(bookingSlots);
   const turnedDown = bookingSlots.filter(bs => bs.status === "rejected");
   // A slot holds 15-second spots; with the ad's length known, show them as plays.
   const activeAsset = assets.find(a => a.status === "active");
+  // Its only ad was archived: the approval that would accept it is refused until an ad is active again.
+  const adMissing = booking.status === "pending" && missingActiveAd(assets);
+  const NEEDS_AD_TITLE = "Waiting for the advertiser's ad";
   const spotsPerPlay = activeAsset ? spotsFor(activeAsset.duration_seconds ?? 15) : null;
   const playsOf = (bs: BookingSlot) => (spotsPerPlay ? Math.round(bs.daily_playbacks_allocated / spotsPerPlay) : null);
   const dailyLabel = (bs: BookingSlot) => {
@@ -569,11 +641,202 @@ const BookingDetail = () => {
   const pendingSwap = assets.some(a => a.status === "pending_review") || !!booking.has_pending_creative_review;
   // Swaps on an accepted booking go to the broadcaster for review, and have to match the current ad's length.
   const isLive = booking.status === "accepted" || booking.status === "active";
+  const canSwapCreative = booking.status === "pending" || isLive;
+  const canArchiveActive = booking.status === "pending";
   const uploadBlockedTitle = pendingSwap ? "Wait until the broadcaster has reviewed the new ad" : undefined;
   const location = [space?.city, space?.region, space?.country].filter(Boolean).join(", ") || null;
 
+  const assetsBlock = (
+    <>
+        {/* Creative assets */}
+        <div className="space-y-4">
+          <div className="flex items-center justify-between gap-4">
+            <h2 className="text-lg font-semibold">Creative assets</h2>
+            {!isBookingBroadcaster && canSwapCreative && (
+              <div className="flex gap-2">
+                <Button
+                  size="sm" variant="outline"
+                  className="gap-1.5"
+                  disabled={uploading || pendingSwap}
+                  title={uploadBlockedTitle}
+                  onClick={() => fileInputRef.current?.click()}>
+                  <Upload className="h-4 w-4" />
+                  {uploading ? "Uploading…" : "Upload file"}
+                </Button>
+                <Button
+                  size="sm" variant="outline"
+                  disabled
+                  title="Available once messaging is enabled"
+                  className="gap-1.5 opacity-40 cursor-not-allowed">
+                  <MessageSquare className="h-4 w-4" />
+                  Promote from message
+                </Button>
+              </div>
+            )}
+          </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept={ACCEPTED_TYPES}
+            className="hidden"
+            onChange={handleFileChange}
+          />
+
+          {adMissing && (isBookingAdvertiser || isBookingBroadcaster) && (
+            <div className="flex gap-2.5 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-900">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p>
+                {isBookingAdvertiser
+                  ? "This request has no active ad, so the broadcaster can't approve it. Upload a new ad, or make an earlier one active again."
+                  : "The advertiser's ad was taken off this request. You can approve it once they add one, and you can still turn it down."}
+              </p>
+            </div>
+          )}
+          {pendingSwap && (isBookingAdvertiser || isBookingBroadcaster) && (
+            <div className="flex gap-2.5 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
+              <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p>
+                {isBookingBroadcaster
+                  ? "The advertiser sent a new ad. Approve it to start showing it, or reject it to keep the current one."
+                  : "Your new ad is waiting for the broadcaster to approve it. The current ad keeps playing until then."}
+              </p>
+            </div>
+          )}
+          {isLive && isBookingAdvertiser && assets.length > 0 && !pendingSwap && (
+            <p className="text-xs text-muted-foreground">
+              A new ad has to be the same length as the current one, and the broadcaster approves it before it plays.
+            </p>
+          )}
+
+          {assets.length === 0 ? (
+            isBookingBroadcaster || !canSwapCreative ? (
+              <p className="text-sm text-muted-foreground py-4">
+                {isBookingBroadcaster
+                  ? "No creative assets have been uploaded by the advertiser yet."
+                  : "No creative assets on this booking."}
+              </p>
+            ) : (
+              <button
+                disabled={uploading}
+                onClick={() => fileInputRef.current?.click()}
+                className="w-full rounded-xl border-2 border-dashed border-[#d7dce3] py-16 flex flex-col items-center gap-3 text-muted-foreground hover:border-[#3a47c2] hover:text-[#3a47c2] transition-colors disabled:pointer-events-none">
+                <Plus className="h-8 w-8" />
+                <div className="text-center">
+                  <p className="font-medium">Upload your first creative</p>
+                  <p className="text-sm mt-0.5">JPEG, PNG, WebP, GIF, MP4, MOV · max 100 MB</p>
+                </div>
+              </button>
+            )
+          ) : (
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {assets.map(asset => (
+                <AssetCard
+                  key={asset.id}
+                  asset={asset}
+                  viewer={isBookingBroadcaster ? "broadcaster" : isBookingAdvertiser ? "advertiser" : "other"}
+                  canArchive={canArchiveActive}
+                  canReactivate={canSwapCreative && !(isLive && pendingSwap)}
+                  reactivateTitle={isLive ? "Switch back (needs approval)" : "Make active"}
+                  canDelete={canSwapCreative && !!activeAsset}
+                  actioning={assetActioning === asset.id}
+                  onArchive={() => handleArchive(asset.id)}
+                  onActivate={() => handleActivate(asset.id)}
+                  onDelete={() => setPendingDeleteId(asset.id)}
+                  onApprove={() => handleReview(asset.id, "approve")}
+                  onReject={() => handleReview(asset.id, "reject")}
+                />
+              ))}
+              {!isBookingBroadcaster && canSwapCreative && (
+                <button
+                  disabled={uploading || pendingSwap}
+                  title={uploadBlockedTitle}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="rounded-xl border-2 border-dashed border-[#d7dce3] aspect-video flex flex-col items-center justify-center gap-2 text-sm text-muted-foreground hover:border-[#3a47c2] hover:text-[#3a47c2] transition-colors disabled:pointer-events-none">
+                  <Plus className="h-6 w-6" />
+                  Add another
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+    </>
+  );
+  const reviewsBlock = (
+    <>
+        {/* Reviews */}
+        {booking.status === "completed" && (isBookingBroadcaster || isBookingAdvertiser) && (
+          <div className="space-y-4">
+            <h2 className="text-lg font-semibold">Review</h2>
+
+            {myReview || reviewSubmitted ? (
+              <div className="rounded-xl border bg-card p-6">
+                <div className="flex items-center gap-1 mb-2">
+                  {[1, 2, 3, 4, 5].map(n => (
+                    <Star key={n}
+                      className={`h-5 w-5 ${n <= (myReview?.rating ?? reviewRating) ? "fill-[#3a47c2] text-[#3a47c2]" : "text-muted-foreground"}`}
+                    />
+                  ))}
+                </div>
+                {myReview?.comment && (
+                  <p className="text-sm text-muted-foreground italic">"{myReview.comment}"</p>
+                )}
+                <p className="mt-2 text-xs text-muted-foreground">Your review has been submitted.</p>
+              </div>
+            ) : canReview ? (
+              <div className="rounded-xl border bg-card p-6 space-y-4">
+                <p className="text-sm text-muted-foreground">
+                  {isBookingAdvertiser
+                    ? "How was your experience with this broadcaster?"
+                    : "How was your experience with this advertiser?"}
+                </p>
+                <StarRating value={reviewRating} onChange={setReviewRating} />
+                <Textarea
+                  placeholder="Share your experience (optional)…"
+                  value={reviewComment}
+                  onChange={e => setReviewComment(e.target.value)}
+                  rows={3}
+                />
+                <Button
+                  disabled={reviewRating === 0 || reviewSubmitting}
+                  onClick={handleReviewSubmit}
+                  className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e]">
+                  {reviewSubmitting ? "Submitting…" : "Submit review"}
+                </Button>
+              </div>
+            ) : null}
+          </div>
+        )}
+    </>
+  );
+
   return (
-    <AppLayout activeNav="home">
+    <AppLayout activeNav={isBookingAdvertiser ? "campaigns" : "home"}>
+      {isBookingAdvertiser ? (
+        <AdvertiserBookingView
+          booking={booking}
+          campaign={campaign}
+          space={space}
+          image={spaceImages.find(i => i.is_primary)?.url ?? spaceImages[0]?.url ?? null}
+          slots={slots}
+          screens={screens}
+          ad={activeAsset ? { url: activeAsset.signed_url, mime: activeAsset.mime_type, seconds: activeAsset.duration_seconds ?? null } : null}
+          onWithdraw={handleCancel}
+          withdrawing={cancelling}
+          onDrop={handleDropMany}
+          onMove={slotId => { const bs = bookingSlots.find(b => b.slot_id === slotId); if (bs) openMove(bs); }}
+          slotBusy={slotActioning !== null}
+          onUpload={() => fileInputRef.current?.click()}
+          uploading={uploading}
+          uploadBlocked={uploadBlockedTitle}
+          adMissing={adMissing}
+          adsSection={<section className={`${cardCn} flex flex-col gap-4 p-6`}>{assetsBlock}</section>}
+          reviewsSection={booking.status === "completed" ? <section className={`${cardCn} p-6`}>{reviewsBlock}</section> : null}
+          onChanged={() => Promise.all([refreshBooking(), queryClient.invalidateQueries({ queryKey: ["wallet"] })])}
+          campaignPaused={campaign?.status === "paused"}
+        />
+      ) : (
       <div className="max-w-3xl mx-auto space-y-8">
         <button onClick={() => navigate("/dashboard")}
           className="flex items-center gap-2 text-sm text-muted-foreground hover:text-foreground">
@@ -633,7 +896,7 @@ const BookingDetail = () => {
           <Field label="End date" value={booking.end_date} />
           <Field label="Agreed CPM" value={booking.agreed_cpm != null ? `$${booking.agreed_cpm}` : null} />
           <Field label="Total price"
-            value={booking.total_price != null ? `$${booking.total_price.toLocaleString()}` : null} />
+            value={booking.total_price != null ? fmtPrice(Number(booking.total_price)) : null} />
           {bookingSlots.length > 0 && (
             <div className="col-span-2 sm:col-span-3">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Time slots</p>
@@ -650,6 +913,17 @@ const BookingDetail = () => {
                   );
                 })}
               </div>
+              {/* Only once we know this isn't the advertiser's own booking: a self-booking switches to the advertiser view when the campaign loads. */}
+              {!campaignPending && paused.byCampaign.length > 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  The advertiser paused this campaign, so its ads on {paused.byCampaign.map(id => slotName(id)).join(", ")} are paused too. The time slots stay reserved for this booking.
+                </p>
+              )}
+              {!campaignPending && paused.byAdvertiser.length > 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  The advertiser paused ads on {paused.byAdvertiser.map(id => slotName(id)).join(", ")}. The time slots stay reserved for this booking.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -661,6 +935,12 @@ const BookingDetail = () => {
             <p className="text-sm text-muted-foreground mb-4">
               Approve the slots you can run and turn down the ones you can't. The booking is accepted once every slot is approved.
             </p>
+            {adMissing && (
+              <p className="mb-4 flex gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                Waiting for the advertiser's ad: the last approval opens up once they add one. You can still turn slots down.
+              </p>
+            )}
             <div className="divide-y rounded-lg border">
               {bookingSlots.map(bs => {
                 const status = SLOT_STATUS[bs.status];
@@ -677,7 +957,9 @@ const BookingDetail = () => {
                           onClick={() => handleSlotReview(bs, "rejected")}>
                           Turn down
                         </Button>
-                        <Button size="sm" disabled={slotActioning !== null}
+                        <Button size="sm"
+                          disabled={slotActioning !== null || (adMissing && approvalCompletesBooking(bookingSlots, bs.slot_id))}
+                          title={adMissing && approvalCompletesBooking(bookingSlots, bs.slot_id) ? NEEDS_AD_TITLE : undefined}
                           className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e]"
                           onClick={() => handleSlotReview(bs, "approved")}>
                           Approve
@@ -742,6 +1024,12 @@ const BookingDetail = () => {
             <p className="text-sm text-muted-foreground mb-4">
               An advertiser has requested to book your space. Accept or reject this booking.
             </p>
+            {adMissing && (
+              <p className="mb-4 flex gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                Waiting for the advertiser's ad: you can accept once they add one. You can still reject it.
+              </p>
+            )}
             <div className="flex gap-3">
               <Button
                 variant="outline" disabled={bookingActioning}
@@ -750,7 +1038,8 @@ const BookingDetail = () => {
                 <XCircle className="h-4 w-4" /> Reject
               </Button>
               <Button
-                disabled={bookingActioning}
+                disabled={bookingActioning || adMissing}
+                title={adMissing ? NEEDS_AD_TITLE : undefined}
                 className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e] gap-1.5"
                 onClick={() => setPendingStatusAction("accepted")}>
                 <CheckCircle className="h-4 w-4" /> Accept
@@ -759,147 +1048,10 @@ const BookingDetail = () => {
           </div>
         )}
 
-        {/* Creative assets */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between gap-4">
-            <h2 className="text-lg font-semibold">Creative assets</h2>
-            {!isBookingBroadcaster && (
-              <div className="flex gap-2">
-                <Button
-                  size="sm" variant="outline"
-                  className="gap-1.5"
-                  disabled={uploading || pendingSwap}
-                  title={uploadBlockedTitle}
-                  onClick={() => fileInputRef.current?.click()}>
-                  <Upload className="h-4 w-4" />
-                  {uploading ? "Uploading…" : "Upload file"}
-                </Button>
-                <Button
-                  size="sm" variant="outline"
-                  disabled
-                  title="Available once messaging is enabled"
-                  className="gap-1.5 opacity-40 cursor-not-allowed">
-                  <MessageSquare className="h-4 w-4" />
-                  Promote from message
-                </Button>
-              </div>
-            )}
-          </div>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept={ACCEPTED_TYPES}
-            className="hidden"
-            onChange={handleFileChange}
-          />
-
-          {pendingSwap && (isBookingAdvertiser || isBookingBroadcaster) && (
-            <div className="flex gap-2.5 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
-              <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
-              <p>
-                {isBookingBroadcaster
-                  ? "The advertiser sent a new ad. Approve it to start showing it, or reject it to keep the current one."
-                  : "Your new ad is waiting for the broadcaster to approve it. The current ad keeps playing until then."}
-              </p>
-            </div>
-          )}
-          {isLive && isBookingAdvertiser && assets.length > 0 && !pendingSwap && (
-            <p className="text-xs text-muted-foreground">
-              A new ad has to be the same length as the current one, and the broadcaster approves it before it plays.
-            </p>
-          )}
-
-          {assets.length === 0 ? (
-            isBookingBroadcaster ? (
-              <p className="text-sm text-muted-foreground py-4">
-                No creative assets have been uploaded by the advertiser yet.
-              </p>
-            ) : (
-              <button
-                disabled={uploading}
-                onClick={() => fileInputRef.current?.click()}
-                className="w-full rounded-xl border-2 border-dashed border-[#d7dce3] py-16 flex flex-col items-center gap-3 text-muted-foreground hover:border-[#3a47c2] hover:text-[#3a47c2] transition-colors disabled:pointer-events-none">
-                <Plus className="h-8 w-8" />
-                <div className="text-center">
-                  <p className="font-medium">Upload your first creative</p>
-                  <p className="text-sm mt-0.5">JPEG, PNG, WebP, GIF, MP4, MOV · max 100 MB</p>
-                </div>
-              </button>
-            )
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {assets.map(asset => (
-                <AssetCard
-                  key={asset.id}
-                  asset={asset}
-                  viewer={isBookingBroadcaster ? "broadcaster" : isBookingAdvertiser ? "advertiser" : "other"}
-                  actioning={assetActioning === asset.id}
-                  onArchive={() => handleArchive(asset.id)}
-                  onActivate={() => handleActivate(asset.id)}
-                  onDelete={() => setPendingDeleteId(asset.id)}
-                  onApprove={() => handleReview(asset.id, "approve")}
-                  onReject={() => handleReview(asset.id, "reject")}
-                />
-              ))}
-              {!isBookingBroadcaster && (
-                <button
-                  disabled={uploading || pendingSwap}
-                  title={uploadBlockedTitle}
-                  onClick={() => fileInputRef.current?.click()}
-                  className="rounded-xl border-2 border-dashed border-[#d7dce3] aspect-video flex flex-col items-center justify-center gap-2 text-sm text-muted-foreground hover:border-[#3a47c2] hover:text-[#3a47c2] transition-colors disabled:pointer-events-none">
-                  <Plus className="h-6 w-6" />
-                  Add another
-                </button>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* Reviews */}
-        {booking.status === "completed" && (isBookingBroadcaster || isBookingAdvertiser) && (
-          <div className="space-y-4">
-            <h2 className="text-lg font-semibold">Review</h2>
-
-            {myReview || reviewSubmitted ? (
-              <div className="rounded-xl border bg-card p-6">
-                <div className="flex items-center gap-1 mb-2">
-                  {[1, 2, 3, 4, 5].map(n => (
-                    <Star key={n}
-                      className={`h-5 w-5 ${n <= (myReview?.rating ?? reviewRating) ? "fill-[#3a47c2] text-[#3a47c2]" : "text-muted-foreground"}`}
-                    />
-                  ))}
-                </div>
-                {myReview?.comment && (
-                  <p className="text-sm text-muted-foreground italic">"{myReview.comment}"</p>
-                )}
-                <p className="mt-2 text-xs text-muted-foreground">Your review has been submitted.</p>
-              </div>
-            ) : canReview ? (
-              <div className="rounded-xl border bg-card p-6 space-y-4">
-                <p className="text-sm text-muted-foreground">
-                  {isBookingAdvertiser
-                    ? "How was your experience with this broadcaster?"
-                    : "How was your experience with this advertiser?"}
-                </p>
-                <StarRating value={reviewRating} onChange={setReviewRating} />
-                <Textarea
-                  placeholder="Share your experience (optional)…"
-                  value={reviewComment}
-                  onChange={e => setReviewComment(e.target.value)}
-                  rows={3}
-                />
-                <Button
-                  disabled={reviewRating === 0 || reviewSubmitting}
-                  onClick={handleReviewSubmit}
-                  className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e]">
-                  {reviewSubmitting ? "Submitting…" : "Submit review"}
-                </Button>
-              </div>
-            ) : null}
-          </div>
-        )}
+        {assetsBlock}
+        {reviewsBlock}
       </div>
+      )}
 
       {/* Delete asset confirmation */}
       <AlertDialog open={!!pendingDeleteId} onOpenChange={open => { if (!open) setPendingDeleteId(null); }}>

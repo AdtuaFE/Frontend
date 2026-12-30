@@ -70,6 +70,29 @@ export async function seedScreen(page: Page, spaceId: number, label = "Screen 1"
 }
 
 /**
+ * Tops up the signed-in advertiser's wallet (the simulated top-up) so a request can be sent. New
+ * test accounts start at $0, and the review page asks for funds before it allows sending.
+ */
+export async function topUpWallet(page: Page, amount = 500): Promise<void> {
+  await postJson(page, "/api/wallet/topup", { amount });
+}
+
+/**
+ * A screen that's switched on and bookable. New screens start switched off, and switching one on
+ * counts against the plan's screen allowance, so this makes the new screen the broadcaster's
+ * default screen: the backend switches it on and turns the previous default off in its place.
+ * That keeps the test accounts within the Free plan's allowance however many runs they've had.
+ */
+export async function seedActiveScreen(page: Page, spaceId: number, label = "Screen 1"): Promise<SeededScreen> {
+  const screen = await seedScreen(page, spaceId, label);
+  const res = await page.request.put(`${API}/api/broadcaster/default-screen`, {
+    headers: await csrfHeaders(page), data: JSON.stringify({ screen_id: screen.id }),
+  });
+  if (!res.ok()) throw new Error(`PUT /api/broadcaster/default-screen failed: ${res.status()} ${await res.text()}`);
+  return screen;
+}
+
+/**
  * `dayOfWeek`: 1 = Monday .. 7 = Sunday. Defaults price/capacity low and round so a booked play
  * count stays easy to reason about in assertions ($0.50/play at 10 plays/day = $5/matching day).
  */

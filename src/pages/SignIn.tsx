@@ -4,26 +4,27 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { useNavigate } from "react-router-dom";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
 import { useAuth, type User } from "@/context/AuthContext";
-import { toast } from "sonner";
 
 const SignIn = () => {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [error, setError] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const navigate = useNavigate();
   const { login } = useAuth();
 
   const handleSignIn = async (e: React.FormEvent) => {
     e.preventDefault();
+    setError("");
     setIsLoading(true);
     try {
       const res = await api.post<{ user: User }>("/api/signin", { email, password });
       login(res.user);
       navigate("/dashboard");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Invalid email or password");
+      setError(err instanceof ApiError ? err.message : "Couldn't reach Adtua. Check your connection and try again.");
     } finally {
       setIsLoading(false);
     }
@@ -65,7 +66,7 @@ const SignIn = () => {
             <div className="space-y-2">
               <Label htmlFor="email" className="text-base text-muted-foreground">Email</Label>
               <Input id="email" type="email" placeholder="Enter your email ID"
-                value={email} onChange={(e) => setEmail(e.target.value)}
+                value={email} onChange={(e) => { setEmail(e.target.value); setError(""); }}
                 className="h-12 rounded-lg" required />
             </div>
 
@@ -78,9 +79,14 @@ const SignIn = () => {
                 </button>
               </div>
               <Input id="password" type="password" placeholder="Enter your password"
-                value={password} onChange={(e) => setPassword(e.target.value)}
+                value={password} onChange={(e) => { setPassword(e.target.value); setError(""); }}
+                aria-invalid={!!error} aria-describedby={error ? "sign-in-error" : undefined}
                 className="h-12 rounded-lg" required />
             </div>
+
+            {error && (
+              <p id="sign-in-error" role="alert" className="text-sm text-destructive">{error}</p>
+            )}
 
             <Button type="submit" className="w-full h-12 text-base font-medium rounded-lg" disabled={isLoading}>
               {isLoading ? "Signing in…" : "Sign in"}

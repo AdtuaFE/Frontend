@@ -19,10 +19,18 @@ function csrfHeader(method: string): Record<string, string> {
   return match ? { 'X-CSRF-Token': decodeURIComponent(match[1]) } : {};
 }
 
+/** A failed API call. Still an Error with the server's message; `status` tells a 409 from a 400. */
+export class ApiError extends Error {
+  constructor(message: string, readonly status: number) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 async function parseResponse<T>(res: Response): Promise<T> {
   if (res.status === 401) {
     window.location.href = '/signin';
-    throw new Error('Unauthorized');
+    throw new ApiError('Unauthorized', 401);
   }
   const body = await res.json() as Record<string, unknown>;
   if (!body['success']) {
@@ -30,10 +38,10 @@ async function parseResponse<T>(res: Response): Promise<T> {
     // first problem. At least one is always present — prefer the full list when we have it.
     const errors = body['errors'];
     if (Array.isArray(errors) && errors.length > 0) {
-      throw new Error(errors.join('\n'));
+      throw new ApiError(errors.join('\n'), res.status);
     }
     const msg = (body['error'] ?? body['message']) as string | undefined;
-    throw new Error(msg ?? 'Request failed');
+    throw new ApiError(msg ?? 'Request failed', res.status);
   }
   const { success: _s, ...rest } = body;
   if (body['data'] !== undefined) return body['data'] as T;

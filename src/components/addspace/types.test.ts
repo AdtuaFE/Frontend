@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { emptyDraft, emptyScreen, slotErrors, toScreenRequests, type SpaceDraft, type TimeSlot } from "./types";
+import { emptyDraft, emptyScreen, screenNameError, slotErrors, toScreenRequests, type SpaceDraft, type TimeSlot } from "./types";
 
 function draftWith(screens: SpaceDraft["screens"]): SpaceDraft {
   return { ...emptyDraft(), screens };
@@ -10,7 +10,7 @@ function slot(id: string, p: Partial<TimeSlot> = {}): TimeSlot {
 }
 
 describe("toScreenRequests", () => {
-  it("creates one slot per selected day, Monday = 1 and Sunday = 7", () => {
+  it("creates one batch slot with selected days_of_week, Monday = 1 and Sunday = 7", () => {
     const screen = {
       ...emptyScreen(),
       name: "Lobby TV",
@@ -18,7 +18,8 @@ describe("toScreenRequests", () => {
     };
     const [req] = toScreenRequests(draftWith([screen]));
     expect(req.label).toBe("Lobby TV");
-    expect(req.slots.map(s => s.day_of_week)).toEqual([1, 7]);
+    expect(req.slots).toHaveLength(1);
+    expect(req.slots[0].days_of_week).toEqual([1, 7]);
   });
 
   it("sends times as HH:MM:SS, the price as a number, and 15-second plays as capacity", () => {
@@ -29,7 +30,7 @@ describe("toScreenRequests", () => {
     };
     const [slot] = toScreenRequests(draftWith([screen]))[0].slots;
     expect(slot).toEqual({
-      day_of_week: 3,
+      days_of_week: [3],
       label: "Morning",
       start_time: "08:00:00",
       end_time: "10:00:00",
@@ -50,7 +51,7 @@ describe("toScreenRequests", () => {
     const [, b] = toScreenRequests(draftWith([source, mirror]));
     expect(b.label).toBe("Screen B");
     expect(b.slots).toHaveLength(1);
-    expect(b.slots[0]).toMatchObject({ day_of_week: 5, label: "Evening", total_price: 80 });
+    expect(b.slots[0]).toMatchObject({ days_of_week: [5], label: "Evening", total_price: 80 });
   });
 
   it("falls back to a numbered label when a screen has no name", () => {
@@ -87,6 +88,11 @@ describe("slotErrors", () => {
     expect(slotErrors([slot("a", { pricePerDay: "" })])).toEqual({ "slot.a": "Set a price above $0" });
   });
 
+  it("refuses a price with fractions of a cent", () => {
+    expect(slotErrors([slot("a", { pricePerDay: "65.555" })])).toEqual({ "slot.a": "Use at most 2 decimals" });
+    expect(slotErrors([slot("a", { pricePerDay: "65.55" })])).toEqual({});
+  });
+
   it("matches the API's time rules", () => {
     const timeError = (p: Partial<TimeSlot>) => slotErrors([slot("a", p)])["slot.a.time"];
     expect(timeError({ startTime: "11:15" })).toBe("Times must be on the hour or half hour");
@@ -121,5 +127,31 @@ describe("slotErrors", () => {
       slot("d", { startTime: "11:00", endTime: "12:00" }),
     ]);
     expect(errors).toEqual({ "slot.d.time": "Mon already has 3 time slots" });
+  });
+});
+
+describe("screenNameError", () => {
+  it("accepts a normal name", () => {
+    expect(screenNameError("Lobby screen")).toBeNull();
+  });
+
+  it("requires a name", () => {
+    expect(screenNameError("   ")).toMatch(/required/);
+  });
+
+  it("enforces the length limits on the trimmed name", () => {
+    expect(screenNameError(" A ")).toMatch(/at least 2/);
+    expect(screenNameError("x".repeat(51))).toMatch(/50 characters/);
+    expect(screenNameError(`  ${"x".repeat(50)}  `)).toBeNull();
+  });
+
+  it("needs a letter or number", () => {
+    expect(screenNameError("---")).toMatch(/letter or number/);
+    expect(screenNameError("Écran 2")).toBeNull();
+  });
+
+  it("rejects a name already used in the space, ignoring case and spaces", () => {
+    expect(screenNameError(" lobby ", ["Lobby"])).toMatch(/already has/);
+    expect(screenNameError("Lobby 2", ["Lobby"])).toBeNull();
   });
 });

@@ -1,6 +1,9 @@
 // What /api/campaigns, /api/bookings and /api/campaigns/:id/offers return, plus the date and
 // money math the campaign pages share.
 
+import { cancelledStatus, hasTurnedDownSlot } from "@/components/booking/bookingStatus";
+import { roundCents } from "@/lib/money";
+
 export type CampaignStatus = "draft" | "active" | "paused" | "completed" | "archived";
 
 export type Campaign = {
@@ -37,7 +40,11 @@ export type Booking = {
   end_date: string;
   total_price: number | string;
   created_at?: string;
-  booking_slots?: { id?: number; slot_id: number; daily_playbacks_allocated: number; status?: string }[];
+  /** Set when the advertiser accepted (backend #42). */
+  accepted_at?: string | null;
+  /** Set (true or false) only when a booking is cancelled after approval (backend #42). */
+  cancelled_with_fee?: boolean | null;
+  booking_slots?: { id?: number; slot_id: number; daily_playbacks_allocated: number; play_count?: number | null; status?: string }[];
 };
 
 /** The list endpoint returns the offer row only; which spaces and slots it covers isn't included. */
@@ -84,24 +91,31 @@ export function fmtRange(start: string, end: string, withYear = false): string {
   return `${day(a, false)} to ${day(b, true)}`;
 }
 
-/** Shown next to the dates: "35 days" before it starts, "Day 12 of 28" while it runs, "Ended" after. */
+/** Shown next to the dates: "Starts Nov 20" before it starts, "Day 12 of 28" while it runs, "Ended Nov 2" after. */
 export function scheduleNote(start: string, end: string, today = new Date()): string {
   const total = daysInclusive(start, end);
   const day = daysFrom(parseDay(start), today) + 1;
-  if (day < 1) return `${total} days`;
-  if (day > total) return "Ended";
+  const short = (iso: string) => parseDay(iso).toLocaleDateString("en-US", { month: "short", day: "numeric" });
+  if (day < 1) return `Starts ${short(start)}`;
+  if (day > total) return `Ended ${short(end)}`;
   return `Day ${day} of ${total}`;
 }
 
 /* ---------- money ---------- */
 
 export function fmtMoney(n: number): string {
-  return n.toLocaleString("en-US", {
+  const rounded = roundCents(n);
+  return rounded.toLocaleString("en-US", {
     style: "currency",
     currency: "USD",
-    minimumFractionDigits: Number.isInteger(n) ? 0 : 2,
+    minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
     maximumFractionDigits: 2,
   });
+}
+
+/** Campaign pages show cents and tabular figures: $183.00. The shared fmtMoney above stays as is. */
+export function fmtCampaignMoney(n: number): string {
+  return roundCents(n).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /**
@@ -131,42 +145,52 @@ export function campaignMoney(budget: number, bookings: Booking[], today = new D
       booked += price * (1 - ran);
     }
   }
-  const round = (n: number) => Math.round(n * 100) / 100;
-  return {
-    spent: round(spent),
-    booked: round(booked),
-    waiting: round(waiting),
-    left: round(Math.max(0, budget - spent - booked - waiting)),
-  };
+  spent = roundCents(spent);
+  booked = roundCents(booked);
+  waiting = roundCents(waiting);
+  // Taken from the rounded parts, so the four amounts on screen add up to the budget.
+  return { spent, booked, waiting, left: roundCents(Math.max(0, budget - spent - booked - waiting)) };
 }
 
 /* ---------- table rows ---------- */
 
-export type RowStatus = "not_approved" | "new_offer" | "pending" | "playing" | "scheduled" | "done";
+export type RowStatus =
+  | "not_approved" | "new_offer" | "pending" | "playing" | "scheduled" | "done"
+  | "declined" | "expired" | "withdrawn" | "cancelled";
 
 export type CampaignRow =
   | { kind: "booking"; status: RowStatus; booking: Booking }
   | { kind: "offer"; status: "new_offer"; offer: Offer };
 
-export type CampaignRows = { needs: CampaignRow[]; waiting: CampaignRow[]; booked: CampaignRow[] };
+export type CampaignRows = { needs: CampaignRow[]; waiting: CampaignRow[]; booked: CampaignRow[]; ended: CampaignRow[] };
 
 /**
- * Groups a campaign's bookings and offers the way its table does. "Needs you" holds offers to
- * answer and requests a broadcaster turned down; cancelled bookings and answered offers drop out
- * (an accepted offer shows up as its booking).
+ * Groups a campaign's bookings and offers the way its table does. "Action required" holds offers
+ * to answer and requests with a time slot the broadcaster turned down (drop or move it);
+ * "Ended" holds completed, declined, expired, withdrawn and cancelled bookings. Answered offers
+ * drop out (an accepted offer shows up as its booking). Playing and Completed come from the dates.
  */
 export function campaignRows(bookings: Booking[], offers: Offer[], today = new Date()): CampaignRows {
-  const rows: CampaignRows = { needs: [], waiting: [], booked: [] };
+  const rows: CampaignRows = { needs: [], waiting: [], booked: [], ended: [] };
   for (const offer of offers) {
     if (offer.status === "pending") rows.needs.push({ kind: "offer", status: "new_offer", offer });
   }
   for (const b of bookings) {
-    if (b.status === "rejected") rows.needs.push({ kind: "booking", status: "not_approved", booking: b });
-    else if (b.status === "pending") rows.waiting.push({ kind: "booking", status: "pending", booking: b });
-    else if (b.status === "completed") rows.booked.push({ kind: "booking", status: "done", booking: b });
+    if (b.status === "rejected") rows.ended.push({ kind: "booking", status: "declined", booking: b });
+    else if (b.status === "expired") rows.ended.push({ kind: "booking", status: "expired", booking: b });
+    else if (b.status === "pending") {
+      // A turned-down time slot waits for the advertiser to drop or move it.
+      if (hasTurnedDownSlot(b)) rows.needs.push({ kind: "booking", status: "not_approved", booking: b });
+      else rows.waiting.push({ kind: "booking", status: "pending", booking: b });
+    }
+    else if (b.status === "completed") rows.ended.push({ kind: "booking", status: "done", booking: b });
+    else if (b.status === "cancelled") rows.ended.push({ kind: "booking", status: cancelledStatus(b) as "declined" | "cancelled" | "withdrawn", booking: b });
     else if (b.status === "accepted" || b.status === "active") {
-      const started = daysFrom(parseDay(b.start_date), today) >= 0;
-      rows.booked.push({ kind: "booking", status: started ? "playing" : "scheduled", booking: b });
+      if (daysFrom(parseDay(b.end_date), today) > 0) rows.ended.push({ kind: "booking", status: "done", booking: b });
+      else {
+        const started = daysFrom(parseDay(b.start_date), today) >= 0;
+        rows.booked.push({ kind: "booking", status: started ? "playing" : "scheduled", booking: b });
+      }
     }
   }
   return rows;
@@ -194,9 +218,9 @@ export function offerHolds(offer: Offer, offers: Offer[], held: Booking[]): Book
   });
 }
 
-/** Bookings that hold a screen: everything but turned-down and cancelled requests. */
+/** Bookings that hold a screen: everything but turned-down, expired and cancelled requests. */
 export function liveBookings(bookings: Booking[]): Booking[] {
-  return bookings.filter(b => b.status !== "rejected" && b.status !== "cancelled");
+  return bookings.filter(b => b.status !== "rejected" && b.status !== "cancelled" && b.status !== "expired");
 }
 
 /* ---------- form ---------- */
@@ -215,9 +239,10 @@ export type CampaignFormValues = {
 /** The same rules POST /api/campaigns enforces, checked before sending. */
 export function campaignFormErrors(f: CampaignFormValues): Partial<Record<keyof CampaignFormValues, string>> {
   const e: Partial<Record<keyof CampaignFormValues, string>> = {};
-  if (!f.name.trim()) e.name = "Give your campaign a name";
+  if (!f.name.trim()) e.name = "Enter a campaign name";
   const budget = Number(f.total_budget);
-  if (!f.total_budget.trim() || !Number.isFinite(budget) || budget <= 0) e.total_budget = "Set a budget above $0";
+  if (!f.total_budget.trim()) e.total_budget = "Enter a budget";
+  else if (!Number.isFinite(budget) || budget <= 0) e.total_budget = "Set a budget above $0";
   if (!f.start_date) e.start_date = "Pick a start date";
   if (!f.end_date) e.end_date = "Pick an end date";
   else if (f.start_date && f.end_date <= f.start_date) e.end_date = "End date must be after the start date";

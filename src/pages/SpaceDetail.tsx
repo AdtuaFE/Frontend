@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/context/AuthContext";
 import {
-  ArrowLeft, Edit2, Trash2, Upload, Star, Plus, ImageIcon, Cpu, Pencil, X, ExternalLink,
+  ArrowLeft, Edit2, Trash2, Upload, Star, Plus, ImageIcon, Cpu, Pencil, X, ExternalLink, Power,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -16,10 +16,24 @@ import {
 import { AppLayout } from "@/components/AppLayout";
 import { api } from "@/lib/api";
 import { fmt } from "@/lib/utils";
+import { fmtPrice } from "@/components/browse/browseData";
+import { WHOLE_CENTS_ERROR } from "@/lib/money";
 import { toast } from "sonner";
 import { EditSpaceModal } from "@/components/EditSpaceModal";
 import { CreateBookingModal, type SpaceInfo } from "@/components/CreateBookingModal";
+import { ScreenDetail } from "@/components/booking/ScreenDetail";
 import { ScreenPairingCode } from "@/components/ScreenPairingCode";
+import { BuyScreensButton } from "@/components/BuyScreensButton";
+import { BILLING_KEY, useBilling } from "@/lib/billing";
+import {
+  SCREEN_ALLOWANCE_KEY, isVisibleScreen, limitMessage, screenStatus, screensLeft, useScreenAllowance,
+  type BroadcasterScreen,
+} from "@/lib/screenAllowance";
+import {
+  SHORT_DAYS, buildSlotPatchPayload, groupSlotsByCard, isSlotEditFormComplete, slotPriceTooPrecise,
+  toGroupEditForm, toSlotEditForm,
+  type ScreenSlot as Slot, type SlotCard, type SlotEditForm, type SlotFieldVariance,
+} from "@/lib/slots";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -63,18 +77,6 @@ type Screen = {
   label: string;
   is_active: boolean;
   created_at: string;
-};
-
-type Slot = {
-  id: number;
-  screen_id: number;
-  day_of_week: number; // 1 = Monday .. 7 = Sunday
-  label: string;
-  start_time: string;
-  end_time: string;
-  est_impressions_per_playback: number;
-  daily_capacity_playbacks: number;
-  total_price: number; // broadcaster's price for the slot's whole day
 };
 
 type UsageBooking = {
@@ -157,18 +159,35 @@ const SpaceDetail = () => {
   const [imageActioning, setImageActioning] = useState<number | null>(null);
   const [deletingSpace, setDeletingSpace] = useState(false);
 
-  // Slot edit state
-  const [editingSlotId, setEditingSlotId] = useState<number | null>(null);
-  const [slotEditForm, setSlotEditForm] = useState({
+  // Slot edit / delete state
+  const [editingTarget, setEditingTarget] = useState<
+    | { type: "slot"; slotId: number }
+    | { type: "group"; groupId: string }
+    | null
+  >(null);
+  const EMPTY_SLOT_FORM: SlotEditForm = {
+    start_time: "",
+    end_time: "",
     est_impressions_per_playback: "",
     daily_capacity_playbacks: "",
     total_price: "",
-  });
+  };
+  const [slotEditForm, setSlotEditForm] = useState<SlotEditForm>(EMPTY_SLOT_FORM);
+  const [slotEditInitial, setSlotEditInitial] = useState<SlotEditForm>(EMPTY_SLOT_FORM);
+  const [slotEditVaries, setSlotEditVaries] = useState<SlotFieldVariance | null>(null);
   const [slotSaving, setSlotSaving] = useState(false);
+  const [expandedGroupKeys, setExpandedGroupKeys] = useState<Record<string, boolean>>({});
+  const [pendingDeleteSlot, setPendingDeleteSlot] = useState<SlotCard | null>(null);
+  const [deletingSlot, setDeletingSlot] = useState(false);
 
   // Device state
   const [pendingDeactivateId, setPendingDeactivateId] = useState<string | null>(null);
   const [deactivating, setDeactivating] = useState(false);
+
+  // Screen state
+  const [pendingDeleteScreen, setPendingDeleteScreen] = useState<BroadcasterScreen | null>(null);
+  const [deletingScreen, setDeletingScreen] = useState(false);
+  const [defaultingScreenId, setDefaultingScreenId] = useState<number | null>(null);
 
   // ── Queries ────────────────────────────────────────────────────────────────
 
@@ -194,8 +213,17 @@ const SpaceDetail = () => {
     enabled: !!id && !!space,
   });
 
+  // The owner's view of screens includes ones that are off (over the plan's limit, inactive,
+  // or space deactivated), which the public list above leaves out.
+  const { data: screenAllowance } = useScreenAllowance(isOwner);
+  const { data: billing } = useBilling(isOwner);
+  const ownedScreens = (screenAllowance?.screens ?? [])
+    .filter(s => s.space_id === Number(id) && isVisibleScreen(s));
+  const visibleScreens = isOwner && screenAllowance ? ownedScreens : screens;
+  const screensLeftOnPlan = screenAllowance ? screensLeft(screenAllowance) : 0;
+
   const slotQueries = useQueries({
-    queries: screens.map(screen => ({
+    queries: visibleScreens.map(screen => ({
       queryKey: ["screen-slots", Number(id), screen.id],
       queryFn: () => api.get<Slot[]>(`/api/spaces/${id}/screens/${screen.id}/slots`),
       enabled: !!id && !!space,
@@ -295,31 +323,118 @@ const SpaceDetail = () => {
     }
   };
 
-  const handleSlotEdit = (slot: Slot) => {
-    setEditingSlotId(slot.id);
-    setSlotEditForm({
-      est_impressions_per_playback: String(slot.est_impressions_per_playback),
-      daily_capacity_playbacks: String(slot.daily_capacity_playbacks),
-      total_price: String(slot.total_price),
-    });
+  const startSlotEdit = (
+    target: { type: "slot"; slotId: number } | { type: "group"; groupId: string },
+    initial: SlotEditForm,
+    varies: SlotFieldVariance | null = null,
+  ) => {
+    setEditingTarget(target);
+    setSlotEditForm(initial);
+    setSlotEditInitial(initial);
+    setSlotEditVaries(varies);
   };
 
   const handleSlotSave = async (screenId: number) => {
-    if (!space || !editingSlotId) return;
+    if (!space || !editingTarget || !isSlotEditFormComplete(slotEditForm, slotEditVaries ?? undefined)) {
+      return;
+    }
+    const payload = buildSlotPatchPayload(slotEditForm, slotEditInitial);
+    if (Object.keys(payload).length === 0) {
+      setEditingTarget(null);
+      return;
+    }
     setSlotSaving(true);
     try {
-      await api.patch(`/api/spaces/${space.id}/screens/${screenId}/slots/${editingSlotId}`, {
-        est_impressions_per_playback: Number(slotEditForm.est_impressions_per_playback),
-        daily_capacity_playbacks: Number(slotEditForm.daily_capacity_playbacks),
-        total_price: Number(slotEditForm.total_price),
-      });
+      const path =
+        editingTarget.type === "group"
+          ? `/api/spaces/${space.id}/screens/${screenId}/slots/batch/${editingTarget.groupId}`
+          : `/api/spaces/${space.id}/screens/${screenId}/slots/${editingTarget.slotId}`;
+      await api.patch(path, payload);
       await queryClient.invalidateQueries({ queryKey: ["screen-slots", space.id, screenId] });
-      setEditingSlotId(null);
-      toast.success("Slot updated");
+      setEditingTarget(null);
+      toast.success(editingTarget.type === "group" ? "Slot group updated" : "Slot updated");
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Update failed");
     } finally {
       setSlotSaving(false);
+    }
+  };
+
+  const handleSlotDelete = async () => {
+    if (!space || !pendingDeleteSlot) return;
+    const card = pendingDeleteSlot;
+    const screenId = card.slots[0].screen_id;
+    setDeletingSlot(true);
+    try {
+      const path = card.groupId
+        ? `/api/spaces/${space.id}/screens/${screenId}/slots/batch/${card.groupId}`
+        : `/api/spaces/${space.id}/screens/${screenId}/slots/${card.slots[0].id}`;
+      await api.delete(path);
+      await queryClient.invalidateQueries({ queryKey: ["screen-slots", space.id, screenId] });
+      toast.success(card.slots.length > 1 ? "Slot group deleted" : "Slot deleted");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "Delete failed");
+    } finally {
+      setDeletingSlot(false);
+      setPendingDeleteSlot(null);
+    }
+  };
+
+  const refreshScreens = () => Promise.all([
+    queryClient.invalidateQueries({ queryKey: ["space-screens", Number(id)] }),
+    queryClient.invalidateQueries({ queryKey: SCREEN_ALLOWANCE_KEY }),
+    queryClient.invalidateQueries({ queryKey: ["space-devices", Number(id)] }),
+    queryClient.invalidateQueries({ queryKey: BILLING_KEY }),
+  ]);
+
+  const handleDeleteScreen = async () => {
+    if (!space || !pendingDeleteScreen) return;
+    setDeletingScreen(true);
+    try {
+      await api.delete(`/api/spaces/${space.id}/screens/${pendingDeleteScreen.id}`);
+      await refreshScreens();
+      toast.success(`${pendingDeleteScreen.label} deleted`);
+    } catch (err) {
+      toast.error("Couldn't delete the screen", {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setDeletingScreen(false);
+      setPendingDeleteScreen(null);
+    }
+  };
+
+  const [togglingScreenId, setTogglingScreenId] = useState<number | null>(null);
+
+  const handleToggleScreenActive = async (screen: BroadcasterScreen, active: boolean) => {
+    if (!space) return;
+    setTogglingScreenId(screen.id);
+    try {
+      await api.patch(`/api/spaces/${space.id}/screens/${screen.id}`, { is_active: active });
+      await refreshScreens();
+      toast.success(`${screen.label} ${active ? "activated" : "deactivated"}`);
+    } catch (err) {
+      toast.error(`Couldn't ${active ? "activate" : "deactivate"} ${screen.label}`, {
+        description: err instanceof Error ? err.message : undefined,
+        duration: 8000,
+      });
+    } finally {
+      setTogglingScreenId(null);
+    }
+  };
+
+  const handleMakeDefault = async (screen: BroadcasterScreen) => {
+    setDefaultingScreenId(screen.id);
+    try {
+      await api.put("/api/broadcaster/default-screen", { screen_id: screen.id });
+      await refreshScreens();
+      toast.success(`${screen.label} is now your default screen`);
+    } catch (err) {
+      toast.error("Couldn't change the default screen", {
+        description: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setDefaultingScreenId(null);
     }
   };
 
@@ -360,6 +475,12 @@ const SpaceDetail = () => {
         </div>
       </AppLayout>
     );
+  }
+
+  // Someone else's space shows the booking flow's screen detail; the owner keeps the manage view.
+  if (!isOwner) {
+    const sorted = [...images].sort((a, b) => Number(b.is_primary) - Number(a.is_primary));
+    return <ScreenDetail space={space} images={sorted.map(i => i.url)} />;
   }
 
   const address = [
@@ -470,7 +591,7 @@ const SpaceDetail = () => {
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {b.start_date} – {b.end_date}
-                        {b.total_price != null && ` · $${b.total_price.toLocaleString()}`}
+                        {b.total_price != null && ` · ${fmtPrice(b.total_price)}`}
                       </p>
                       {b.booking_slots && b.booking_slots.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 mt-1">
@@ -605,98 +726,286 @@ const SpaceDetail = () => {
         {slots.length > 0 && (
           <div className="space-y-4">
             <h2 className="text-lg font-semibold">Time slots</h2>
-            {screens.map(screen => {
+            {visibleScreens.map(screen => {
               const screenSlots = slots.filter(s => s.screen_id === screen.id);
               if (screenSlots.length === 0) return null;
-              const days = [1, 2, 3, 4, 5, 6, 7].filter(d => screenSlots.some(s => s.day_of_week === d));
+              const cards = groupSlotsByCard(screenSlots);
               return (
                 <div key={screen.id} className="space-y-3">
-                  {screens.length > 1 && (
+                  {visibleScreens.length > 1 && (
                     <h3 className="text-sm font-semibold text-muted-foreground">{screen.label}</h3>
                   )}
-                  {days.map(day => (
-                    <div key={day} className="space-y-2">
-                      <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{dayName(day)}</p>
-                      {screenSlots
-                        .filter(s => s.day_of_week === day)
-                        .sort((a, b) => a.start_time.localeCompare(b.start_time))
-                        .map(slot => {
-                          const isEditing = editingSlotId === slot.id;
-                          return (
-                            <div key={slot.id} className="rounded-xl border bg-card p-4">
-                              <div className="flex items-start justify-between gap-4">
-                                <div className="flex-1 min-w-0">
-                                  <div className="flex items-center gap-2 flex-wrap">
-                                    <span className="text-sm font-semibold">{slot.label}</span>
-                                    <span className="text-xs text-muted-foreground">
-                                      {fmtTime(slot.start_time)}–{fmtTime(slot.end_time)} UTC
+                  <div className="space-y-2">
+                    {cards.map(card => {
+                      const primary = card.slots[0];
+                      const isGroup = card.slots.length > 1 && card.groupId !== null;
+                      const isEditingGroup =
+                        isGroup &&
+                        editingTarget?.type === "group" &&
+                        editingTarget.groupId === card.groupId;
+                      const isEditingSingle =
+                        !isGroup &&
+                        editingTarget?.type === "slot" &&
+                        editingTarget.slotId === primary.id;
+                      const isEditingCard = isEditingGroup || isEditingSingle;
+                      const isExpanded =
+                        isGroup && (card.hasDivergence || !!expandedGroupKeys[card.key]);
+                      const formComplete = isSlotEditFormComplete(
+                        slotEditForm,
+                        isEditingGroup ? card.varies : undefined,
+                      );
+
+                      return (
+                        <div key={card.key} className="rounded-xl border bg-card p-4 space-y-3">
+                          <div className="flex items-start justify-between gap-4">
+                            <div className="flex-1 min-w-0">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="text-sm font-semibold">
+                                  {card.varies.label ? "Multiple labels" : primary.label}
+                                </span>
+                                <span className="text-xs text-muted-foreground">
+                                  {card.varies.times
+                                    ? "Times vary by day"
+                                    : `${fmtTime(primary.start_time)}–${fmtTime(primary.end_time)} UTC`}
+                                </span>
+                                <div className="flex items-center gap-1 flex-wrap">
+                                  {card.slots.map(s => (
+                                    <span
+                                      key={s.id}
+                                      className="inline-flex items-center rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
+                                    >
+                                      {SHORT_DAYS[s.day_of_week] ?? dayName(s.day_of_week)}
                                     </span>
-                                  </div>
-
-                                  {isEditing ? (
-                                    <div className="mt-3 grid grid-cols-3 gap-3">
-                                      <div className="space-y-1">
-                                        <Label className="text-xs">Imp / play</Label>
-                                        <Input type="number" min="1"
-                                          value={slotEditForm.est_impressions_per_playback}
-                                          onChange={e => setSlotEditForm(f => ({ ...f, est_impressions_per_playback: e.target.value }))}
-                                          className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
-                                        />
-                                      </div>
-                                      <div className="space-y-1">
-                                        <Label className="text-xs">Daily cap</Label>
-                                        <Input type="number" min="1"
-                                          value={slotEditForm.daily_capacity_playbacks}
-                                          onChange={e => setSlotEditForm(f => ({ ...f, daily_capacity_playbacks: e.target.value }))}
-                                          className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
-                                        />
-                                      </div>
-                                      <div className="space-y-1">
-                                        <Label className="text-xs">Price / day ($)</Label>
-                                        <Input type="number" min="0" step="0.01"
-                                          value={slotEditForm.total_price}
-                                          onChange={e => setSlotEditForm(f => ({ ...f, total_price: e.target.value }))}
-                                          className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
-                                        />
-                                      </div>
-                                    </div>
-                                  ) : (
-                                    <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
-                                      <span>{slot.est_impressions_per_playback.toLocaleString()} imp/play</span>
-                                      <span>{slot.daily_capacity_playbacks.toLocaleString()} plays/day cap</span>
-                                      <span>${slot.total_price.toLocaleString()}/day</span>
-                                    </div>
-                                  )}
+                                  ))}
                                 </div>
-
-                                {isOwner && (
-                                  <div className="flex items-center gap-1.5 shrink-0">
-                                    {isEditing ? (
-                                      <>
-                                        <Button size="sm" variant="outline" disabled={slotSaving}
-                                          onClick={() => setEditingSlotId(null)}>
-                                          <X className="h-3.5 w-3.5" />
-                                        </Button>
-                                        <Button size="sm" disabled={slotSaving}
-                                          onClick={() => handleSlotSave(slot.screen_id)}
-                                          className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e]">
-                                          {slotSaving ? "Saving…" : "Save"}
-                                        </Button>
-                                      </>
-                                    ) : (
-                                      <Button size="sm" variant="outline" onClick={() => handleSlotEdit(slot)}
-                                        className="gap-1.5">
-                                        <Pencil className="h-3.5 w-3.5" /> Edit
-                                      </Button>
-                                    )}
-                                  </div>
+                                {card.hasDivergence && (
+                                  <span className="inline-flex items-center rounded bg-amber-100 px-1.5 py-0.5 text-[11px] font-medium text-amber-800">
+                                    Customized per day
+                                  </span>
                                 )}
                               </div>
+
+                              {isEditingCard ? (
+                                <div className="mt-3 space-y-1.5">
+                                  {isEditingGroup && card.hasDivergence && (
+                                    <p className="text-[11px] text-muted-foreground">
+                                      Leave varied fields blank to keep each day's value
+                                      {card.varies.times ? " (set both Start and End to change all times)" : ""}.
+                                    </p>
+                                  )}
+                                  <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                                    <div className="space-y-1">
+                                      <Label className="text-xs">Start (UTC)</Label>
+                                      <Input type="time" step={1800}
+                                        value={slotEditForm.start_time}
+                                        onChange={e => setSlotEditForm(f => ({ ...f, start_time: e.target.value }))}
+                                        className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                      />
+                                    </div>
+                                    <div className="space-y-1">
+                                      <Label className="text-xs">End (UTC)</Label>
+                                      <Input type="time" step={1800}
+                                        value={slotEditForm.end_time}
+                                        onChange={e => setSlotEditForm(f => ({ ...f, end_time: e.target.value }))}
+                                        className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                      />
+                                    </div>
+                                    <div className="space-y-1">
+                                      <Label className="text-xs">Imp / play</Label>
+                                      <Input type="number" min="1"
+                                        placeholder={isEditingGroup && card.varies.impressions ? "Varies" : undefined}
+                                        value={slotEditForm.est_impressions_per_playback}
+                                        onChange={e => setSlotEditForm(f => ({ ...f, est_impressions_per_playback: e.target.value }))}
+                                        className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                      />
+                                    </div>
+                                    <div className="space-y-1">
+                                      <Label className="text-xs">Daily cap</Label>
+                                      <Input type="number" min="1"
+                                        placeholder={isEditingGroup && card.varies.capacity ? "Varies" : undefined}
+                                        value={slotEditForm.daily_capacity_playbacks}
+                                        onChange={e => setSlotEditForm(f => ({ ...f, daily_capacity_playbacks: e.target.value }))}
+                                        className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                      />
+                                    </div>
+                                    <div className="space-y-1">
+                                      <Label className="text-xs">Price / day ($)</Label>
+                                      <Input type="number" min="0.01" step="0.01"
+                                        placeholder={isEditingGroup && card.varies.price ? "Varies" : undefined}
+                                        value={slotEditForm.total_price}
+                                        onChange={e => setSlotEditForm(f => ({ ...f, total_price: e.target.value }))}
+                                        className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                      />
+                                      {slotPriceTooPrecise(slotEditForm) && (
+                                        <p role="alert" className="text-xs text-red-600">{WHOLE_CENTS_ERROR}</p>
+                                      )}
+                                    </div>
+                                  </div>
+                                </div>
+                              ) : !card.hasDivergence ? (
+                                <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
+                                  <span>{primary.est_impressions_per_playback.toLocaleString()} imp/play</span>
+                                  <span>{primary.daily_capacity_playbacks.toLocaleString()} plays/day cap</span>
+                                  <span>{fmtPrice(primary.total_price)}/day</span>
+                                </div>
+                              ) : null}
                             </div>
-                          );
-                        })}
-                    </div>
-                  ))}
+
+                            {isOwner && (
+                              <div className="flex items-center gap-1.5 shrink-0">
+                                {isEditingCard ? (
+                                  <>
+                                    <Button size="sm" variant="outline" disabled={slotSaving}
+                                      onClick={() => setEditingTarget(null)}>
+                                      <X className="h-3.5 w-3.5" />
+                                    </Button>
+                                    <Button size="sm" disabled={slotSaving || !formComplete}
+                                      onClick={() => handleSlotSave(primary.screen_id)}
+                                      className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e]">
+                                      {slotSaving ? "Saving…" : "Save"}
+                                    </Button>
+                                  </>
+                                ) : (
+                                  <>
+                                    {isGroup && !card.hasDivergence && (
+                                      <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        className="text-xs text-muted-foreground"
+                                        onClick={() =>
+                                          setExpandedGroupKeys(prev => ({
+                                            ...prev,
+                                            [card.key]: !prev[card.key],
+                                          }))
+                                        }
+                                      >
+                                        {isExpanded ? "Hide days" : "Customize days"}
+                                      </Button>
+                                    )}
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      onClick={() =>
+                                        isGroup
+                                          ? startSlotEdit({ type: "group", groupId: card.groupId! }, toGroupEditForm(card), card.varies)
+                                          : startSlotEdit({ type: "slot", slotId: primary.id }, toSlotEditForm(primary))
+                                      }
+                                      className="gap-1.5"
+                                    >
+                                      <Pencil className="h-3.5 w-3.5" /> {isGroup ? "Edit all" : "Edit"}
+                                    </Button>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      disabled={deletingSlot}
+                                      onClick={() => setPendingDeleteSlot(card)}
+                                      className="text-destructive hover:text-destructive"
+                                      aria-label={isGroup ? "Delete slot group" : "Delete slot"}
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </Button>
+                                  </>
+                                )}
+                              </div>
+                            )}
+                          </div>
+
+                          {isExpanded && (
+                            <div className="border-t pt-3 space-y-2">
+                              {card.slots.map(slot => {
+                                const isEditingDay =
+                                  editingTarget?.type === "slot" && editingTarget.slotId === slot.id;
+                                return (
+                                  <div
+                                    key={slot.id}
+                                    className="flex items-start justify-between gap-3 rounded-lg bg-muted/40 px-3 py-2"
+                                  >
+                                    <div className="flex-1 min-w-0">
+                                      <div className="flex items-center gap-2 text-xs font-medium">
+                                        <span>{dayName(slot.day_of_week)}</span>
+                                        {card.varies.label && (
+                                          <span className="text-muted-foreground font-normal">· {slot.label}</span>
+                                        )}
+                                        <span className="text-muted-foreground font-normal">
+                                          {fmtTime(slot.start_time)}–{fmtTime(slot.end_time)} UTC
+                                        </span>
+                                      </div>
+                                      {isEditingDay ? (
+                                        <div className="mt-2 grid grid-cols-2 sm:grid-cols-5 gap-2">
+                                          <Input type="time" step={1800}
+                                            value={slotEditForm.start_time}
+                                            onChange={e => setSlotEditForm(f => ({ ...f, start_time: e.target.value }))}
+                                            className="h-7 text-xs"
+                                            aria-label="Start time"
+                                          />
+                                          <Input type="time" step={1800}
+                                            value={slotEditForm.end_time}
+                                            onChange={e => setSlotEditForm(f => ({ ...f, end_time: e.target.value }))}
+                                            className="h-7 text-xs"
+                                            aria-label="End time"
+                                          />
+                                          <Input type="number" min="1"
+                                            value={slotEditForm.est_impressions_per_playback}
+                                            onChange={e => setSlotEditForm(f => ({ ...f, est_impressions_per_playback: e.target.value }))}
+                                            className="h-7 text-xs"
+                                            aria-label="Imp / play"
+                                          />
+                                          <Input type="number" min="1"
+                                            value={slotEditForm.daily_capacity_playbacks}
+                                            onChange={e => setSlotEditForm(f => ({ ...f, daily_capacity_playbacks: e.target.value }))}
+                                            className="h-7 text-xs"
+                                            aria-label="Daily cap"
+                                          />
+                                          <Input type="number" min="0.01" step="0.01"
+                                            value={slotEditForm.total_price}
+                                            onChange={e => setSlotEditForm(f => ({ ...f, total_price: e.target.value }))}
+                                            className="h-7 text-xs"
+                                            aria-label="Price / day"
+                                          />
+                                          {slotPriceTooPrecise(slotEditForm) && (
+                                            <p role="alert" className="col-span-full text-xs text-red-600">{WHOLE_CENTS_ERROR}</p>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
+                                          <span>{slot.est_impressions_per_playback.toLocaleString()} imp/play</span>
+                                          <span>{slot.daily_capacity_playbacks.toLocaleString()} plays/day</span>
+                                          <span>{fmtPrice(slot.total_price)}/day</span>
+                                        </div>
+                                      )}
+                                    </div>
+                                    {isOwner && (
+                                      <div className="flex items-center gap-1 shrink-0">
+                                        {isEditingDay ? (
+                                          <>
+                                            <Button size="sm" variant="outline" disabled={slotSaving}
+                                              onClick={() => setEditingTarget(null)}>
+                                              <X className="h-3 w-3" />
+                                            </Button>
+                                            <Button size="sm" disabled={slotSaving || !formComplete}
+                                              onClick={() => handleSlotSave(slot.screen_id)}
+                                              className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e]">
+                                              {slotSaving ? "…" : "Save"}
+                                            </Button>
+                                          </>
+                                        ) : (
+                                          <Button size="sm" variant="ghost"
+                                            onClick={() => startSlotEdit({ type: "slot", slotId: slot.id }, toSlotEditForm(slot))}
+                                            className="h-7 px-2 text-xs gap-1">
+                                            <Pencil className="h-3 w-3" /> Edit day
+                                          </Button>
+                                        )}
+                                      </div>
+                                    )}
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               );
             })}
@@ -750,6 +1059,108 @@ const SpaceDetail = () => {
           </div>
         )}
 
+        {/* ── Screens ─────────────────────────────────────────────────────────── */}
+        {isOwner && screenAllowance && (
+          <div className="space-y-4">
+            <div className="flex items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-semibold">Screens</h2>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {screenAllowance.active_count} of {screenAllowance.allowance} running screen
+                  {screenAllowance.allowance === 1 ? "" : "s"} used across all your spaces
+                </p>
+              </div>
+              <Button size="sm" variant="outline" disabled={!space.is_active}
+                onClick={() => navigate(`/spaces/${space.id}/screens/new`)}>
+                <Plus className="h-4 w-4 mr-1" /> Add screen
+              </Button>
+            </div>
+
+            {!space.is_active ? (
+              <p className="text-xs text-muted-foreground">
+                This space is deactivated, so its screens are off. Reactivate it to add or run screens.
+              </p>
+            ) : screensLeftOnPlan === 0 && (
+              billing?.plan === "premium" && billing.block_purchase ? (
+                <div className="flex flex-wrap items-center gap-3">
+                  <p className="text-xs text-muted-foreground">
+                    You're using all {screenAllowance.allowance} screens you've paid for. Deactivate a screen to run another, or add more:
+                  </p>
+                  <BuyScreensButton size="sm" purchase={billing.block_purchase} />
+                </div>
+              ) : (
+                <p className="text-xs text-muted-foreground">
+                  {screenAllowance.active_count} of {screenAllowance.allowance} running screen slots used. Deactivate a running screen to activate another, or{" "}
+                  <button className="font-semibold underline" onClick={() => navigate("/settings/upgrade/broadcaster")}>
+                    upgrade to Premium
+                  </button>{" "}
+                  to run more.
+                </p>
+              )
+            )}
+
+            {ownedScreens.length === 0 ? (
+              <p className="text-sm text-muted-foreground">No screens in this space yet.</p>
+            ) : (
+              <div className="space-y-3">
+                {ownedScreens.map(screen => {
+                  const status = screenStatus(screen);
+                  return (
+                    <div key={screen.id}
+                      className="rounded-xl border bg-card p-4 flex items-center justify-between gap-4">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <span className="text-sm font-medium truncate">{screen.label}</span>
+                          <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+                            status.tone === "default"
+                              ? "bg-[rgba(58,71,194,0.1)] text-[#3a47c2]"
+                              : status.tone === "running"
+                                ? "bg-green-100 text-green-700"
+                                : "bg-muted text-muted-foreground"
+                          }`}>
+                            {status.label}
+                          </span>
+                        </div>
+                        {status.hint && <p className="text-xs text-muted-foreground mt-0.5">{status.hint}</p>}
+                      </div>
+                      <div className="flex items-center gap-2 shrink-0">
+                        {screen.is_active ? (
+                          <>
+                            {!screen.is_default && (
+                              <Button variant="outline" size="sm" disabled={defaultingScreenId === screen.id || togglingScreenId === screen.id}
+                                onClick={() => handleMakeDefault(screen)}>
+                                <Star className="h-4 w-4 mr-1" />
+                                {defaultingScreenId === screen.id ? "Saving…" : "Make default"}
+                              </Button>
+                            )}
+                            <Button variant="outline" size="sm" disabled={togglingScreenId === screen.id}
+                              onClick={() => handleToggleScreenActive(screen, false)}>
+                              <Power className="h-4 w-4 mr-1" />
+                              {togglingScreenId === screen.id ? "Saving…" : "Deactivate"}
+                            </Button>
+                          </>
+                        ) : (
+                          <Button variant="outline" size="sm" disabled={togglingScreenId === screen.id || !space.is_active}
+                            className="text-green-600 hover:text-green-700 hover:border-green-300"
+                            onClick={() => handleToggleScreenActive(screen, true)}>
+                            <Power className="h-4 w-4 mr-1" />
+                            {togglingScreenId === screen.id ? "Saving…" : "Activate"}
+                          </Button>
+                        )}
+                        <Button variant="outline" size="sm"
+                          className="text-red-600 hover:text-red-700 hover:border-red-300"
+                          onClick={() => setPendingDeleteScreen(screen)}>
+                          <Trash2 className="h-4 w-4 mr-1" /> Delete
+                        </Button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* ── Screen devices ──────────────────────────────────────────────────── */}
         {isOwner && (
           <div className="space-y-4">
@@ -762,11 +1173,11 @@ const SpaceDetail = () => {
                 Generate a code for the screen you're setting up, then open {window.location.origin}/player on
                 the device and enter it there.
               </p>
-              {screens.length === 0 ? (
+              {visibleScreens.length === 0 ? (
                 <p className="text-sm text-muted-foreground">Add a screen to this space before pairing a device.</p>
               ) : (
                 <div className="space-y-3">
-                  {screens.map(screen => (
+                  {visibleScreens.map(screen => (
                     <ScreenPairingCode key={screen.id} spaceId={Number(id)} screen={screen} />
                   ))}
                 </div>
@@ -795,9 +1206,9 @@ const SpaceDetail = () => {
                           }`}>
                             {device.online ? "online" : "offline"}
                           </span>
-                          {screens.length > 1 && (
+                          {visibleScreens.length > 1 && (
                             <span className="text-xs text-muted-foreground">
-                              {screens.find(screen => screen.id === device.screen_id)?.label}
+                              {visibleScreens.find(screen => screen.id === device.screen_id)?.label}
                             </span>
                           )}
                         </div>
@@ -870,6 +1281,61 @@ const SpaceDetail = () => {
             <AlertDialogAction onClick={handleDeleteImage}
               className="bg-red-600 text-white hover:bg-red-700">
               Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete screen */}
+      <AlertDialog open={!!pendingDeleteScreen}
+        onOpenChange={open => { if (!open) setPendingDeleteScreen(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete "{pendingDeleteScreen?.label}"?</AlertDialogTitle>
+            <AlertDialogDescription>
+              The screen stops playing and no longer counts toward your plan's screen limit. Its time
+              slots, paired devices and booking history are kept.
+              {pendingDeleteScreen?.is_default && " It's your default screen, so your next screen becomes the default."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep screen</AlertDialogCancel>
+            <AlertDialogAction onClick={handleDeleteScreen} disabled={deletingScreen}
+              className="bg-red-600 text-white hover:bg-red-700">
+              {deletingScreen ? "Deleting…" : "Delete"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Delete slot / slot group */}
+      <AlertDialog open={!!pendingDeleteSlot}
+        onOpenChange={open => { if (!open) setPendingDeleteSlot(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingDeleteSlot?.varies.label
+                ? "Delete slot group"
+                : `Delete "${pendingDeleteSlot?.slots[0].label}"`}{" "}
+              on {pendingDeleteSlot?.slots.map(s => SHORT_DAYS[s.day_of_week] ?? dayName(s.day_of_week)).join(", ")}?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingDeleteSlot && pendingDeleteSlot.slots.length > 1
+                ? `This removes all ${pendingDeleteSlot.slots.length} days in this slot group. Slots with existing bookings cannot be deleted.`
+                : "This removes the time slot. Slots with existing bookings cannot be deleted."}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep slot</AlertDialogCancel>
+            <AlertDialogAction
+              onClick={e => {
+                e.preventDefault();
+                handleSlotDelete();
+              }}
+              disabled={deletingSlot}
+              className="bg-red-600 text-white hover:bg-red-700"
+            >
+              {deletingSlot ? "Deleting…" : "Delete"}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

@@ -149,7 +149,7 @@ export function OwnerPreviews() {
 
 export function PayoutPreview() {
   return (
-    <div className="ui pay-ui" role="img" aria-label="Example October payout in Adtua for Limestone Lane Café on the Premium plan: you earn 1,248 dollars from 12 bookings across 2 screens. The window screen earned 742 dollars from 7 bookings and its morning rush sold out. The dining room TV earned 506 dollars from 5 bookings and its Friday lunch slot sold out. Bookings totaled 2,270 dollars and Adtua's fee was 1,022 dollars.">
+    <div className="ui pay-ui" role="img" aria-label="Example October payout in Adtua for Limestone Lane Café on the Premium plan: you earn 1,248 dollars from 12 bookings across 2 screens. The window screen earned 742 dollars from 7 bookings and its morning rush sold out. The dining room TV earned 506 dollars from 5 bookings and its Friday lunch slot sold out. Bookings totaled 1,560 dollars and Adtua's fee was 312 dollars.">
       <div style={{ display: "flex", flexDirection: "column", gap: 2 }}><TitleWithExample title="Payout · October" /><span className="ui-sub">Limestone Lane Café · 2 screens · Premium plan</span></div>
       <div className="pay-hero">
         <span className="ui-sub" style={{ color: "#1A1D25", fontWeight: 500 }}>You earn</span>
@@ -161,8 +161,8 @@ export function PayoutPreview() {
         <div><span className="ps-n"><b>Dining room TV</b><span className="ui-sub">5 bookings</span></span><span className="tag green">Friday lunch sold out</span><b className="ps-v">$506.00</b></div>
       </div>
       <div className="pay-rows">
-        <div><span>Bookings total</span><b>$2,270.00</b></div>
-        <div><span>Adtua fee</span><b>$1,022.00</b></div>
+        <div><span>Bookings total</span><b>$1,560.00</b></div>
+        <div><span>Adtua fee</span><b>$312.00</b></div>
       </div>
     </div>
   );

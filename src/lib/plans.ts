@@ -39,9 +39,9 @@ const FREE_STATE: PlanState = {
 export const ADVERTISER_FREE_IMPRESSIONS = 50;
 export const ADVERTISER_PREMIUM_IMPRESSIONS = 100;
 
-/** Share of booking revenue a broadcaster keeps, by plan. Paid tiers advertise a 55% split. */
-export const BROADCASTER_FREE_SHARE = 0.4;
-export const BROADCASTER_PAID_SHARE = 0.55;
+/** Share of booking revenue a broadcaster keeps, by plan (decided Dec 14: 75% Free, 80% Premium). */
+export const BROADCASTER_FREE_SHARE = 0.75;
+export const BROADCASTER_PAID_SHARE = 0.8;
 
 export const PAID_PLANS: Record<PaidTier, PaidPlan & { displays?: number }> = {
   premium: {
@@ -55,13 +55,13 @@ export const PAID_PLANS: Record<PaidTier, PaidPlan & { displays?: number }> = {
     priceMonthly: 50,
     priceAnnual: 45,
     displays: 1,
-    features: ["1 display total", "55% revenue split", "Receive direct offer requests"],
+    features: ["1 display total", "80% revenue split", "Receive direct offer requests"],
   },
   bundle: {
     label: "Bundle",
     priceMonthly: 450,
     displays: 10,
-    features: ["10 displays total", "$45/display", "55% revenue split", "Receive direct offer requests"],
+    features: ["10 displays total", "$45/display", "80% revenue split", "Receive direct offer requests"],
   },
 };
 

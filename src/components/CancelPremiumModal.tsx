@@ -25,7 +25,7 @@ function lossItems(role: Role, tier: Tier): LossItem[] {
     {
       icon: CirclePercent,
       title: "Revenue split",
-      description: "Keep 55% of what advertisers pay for your displays. Free drops you to 40%.",
+      description: "Keep 80% of what advertisers pay for your displays. Free drops you to 75%.",
     },
     {
       icon: MonitorPlay,

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
-import { useQueries, useQuery } from "@tanstack/react-query";
+import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { MapContainer, Marker, TileLayer, useMap } from "react-leaflet";
 import L from "leaflet";
@@ -20,10 +20,11 @@ import { campaignMoney, fmtRange, type Booking, type Campaign } from "@/componen
 import { fmtPlay, fmtPrice, orientation, sizeInches, venueLabel } from "@/components/browse/browseData";
 import { Btn, CheckMark } from "@/components/browse/primitives";
 import {
-  cheapestPlay, daysIn, fmtDay, fmtSpan, groupAmount, groupDayPrice, groupSchedule, groupSlots, maxPlays, minStart,
+  addDays, cheapestPlay, datesBetween, daysIn, fmtDay, fmtSpan, groupAmount, groupDayPrice, groupSchedule, groupSlots, maxPlays, minStart,
   readCapacityIssues, readDraft, saveDraft, slotsBody, useBookingQuote,
   type DraftPick, type Screen, type Slot, type SlotGroup,
 } from "./bookingFlow";
+import { AVAILABILITY_KEY, fullOnLabel, groupFill, isDateFull, monthsBetween, useAvailability } from "./availability";
 import { DatesDialog } from "./DatesDialog";
 import { advertiserStatus, STATUS_LOOK } from "./bookingStatus";
 import { AvailabilityBadge, Badge, Callout, Crumbs, KeyValues, Stepper, TonePill, cardCn, hrCn } from "./bookingUi";
@@ -158,7 +159,21 @@ function LocationMap({ lat, lng, name }: { lat: number; lng: number; name: strin
 
 /* ---------- booking panel ---------- */
 
-function SlotRow({ group, picked, plays, onToggle, onPlays, adSeconds, start, end, full }: {
+/** How booked a time slot is: a thin bar and the share in words. */
+function FillLine({ pct, full, when }: { pct: number; full: boolean; when: string }) {
+  return (
+    <span className="col-start-2 col-end-4 mt-1 flex flex-col gap-1">
+      <span aria-hidden className="flex h-1.5 overflow-hidden rounded bg-[#f1f2f7]">
+        <i className={cn("block h-full", full ? "bg-[#7c5003]" : "bg-[#3a47c2]")} style={{ width: `${pct}%` }} />
+      </span>
+      <span className={cn("text-xs leading-4", full ? "font-medium text-[#7c5003]" : "text-[#656972]")}>
+        {full ? "Full" : `${pct}% booked`} {when}
+      </span>
+    </span>
+  );
+}
+
+function SlotRow({ group, picked, plays, onToggle, onPlays, adSeconds, start, end, full, fill }: {
   group: SlotGroup;
   picked: boolean;
   plays: number;
@@ -168,6 +183,8 @@ function SlotRow({ group, picked, plays, onToggle, onPlays, adSeconds, start, en
   start: string | null;
   end: string | null;
   full?: string | null;
+  /** How booked it is and over which dates; "checking" keeps the line's place while it loads. */
+  fill: { pct: number; full: boolean; when: string } | "checking" | null;
 }) {
   const cap = maxPlays(group, adSeconds);
   const dayPrice = groupDayPrice(group, plays, adSeconds);
@@ -188,6 +205,9 @@ function SlotRow({ group, picked, plays, onToggle, onPlays, adSeconds, start, en
           {groupSchedule(group)}
           {full && <span className="ml-2 inline-flex align-middle"><Badge tone="warning">{full}</Badge></span>}
         </span>
+        {fill === "checking"
+          ? <span className="col-start-2 col-end-4 mt-1 flex h-[26px] items-end text-xs leading-4 text-[#656972]">Checking how booked it is…</span>
+          : fill && <FillLine {...fill} />}
       </label>
       {picked && (
         <div className="flex items-center justify-between gap-3 pl-7">
@@ -214,6 +234,7 @@ function BookingPanel({ space, screen, slots, title }: {
   title: string;
 }) {
   const navigate = useNavigate();
+  const queryClient = useQueryClient();
   const [params, setParams] = useSearchParams();
   const { data: campaigns = [] } = useQuery<Campaign[]>({ queryKey: ["campaigns"], queryFn: () => api.get<Campaign[]>("/api/campaigns") });
   const open = campaigns.filter(c => c.status !== "completed" && c.status !== "archived");
@@ -246,13 +267,14 @@ function BookingPanel({ space, screen, slots, title }: {
   const openDays = useMemo(() => new Set(slots.map(s => s.day_of_week)), [slots]);
   const [picks, setPicks] = useState<DraftPick[]>(() => sameDraft?.picks ?? []);
   const [datesOpen, setDatesOpen] = useState(false);
-  useEffect(() => { if (groups.length === 1 && picks.length === 0) setPicks([{ key: groups[0].key, plays: DEFAULT_PLAYS }]); }, [groups, picks.length]);
-
   const adSeconds = 15;
+  const newPick = (g: SlotGroup): DraftPick => ({ key: g.key, plays: Math.min(DEFAULT_PLAYS, Math.max(1, maxPlays(g, adSeconds))) });
+  useEffect(() => { if (groups.length === 1 && picks.length === 0) setPicks([newPick(groups[0])]); }, [groups, picks.length]);
+
   const playsFor = (k: string) => picks.find(p => p.key === k)?.plays ?? DEFAULT_PLAYS;
   const toggle = (g: SlotGroup) => setPicks(p => p.some(x => x.key === g.key)
     ? p.filter(x => x.key !== g.key)
-    : [...p, { key: g.key, plays: Math.min(DEFAULT_PLAYS, Math.max(1, maxPlays(g, adSeconds))) }]);
+    : [...p, newPick(g)]);
   const setPlays = (k: string, n: number) => setPicks(p => p.map(x => (x.key === k ? { ...x, plays: n } : x)));
 
   const { data: bookings = [] } = useQuery<Booking[]>({ queryKey: ["bookings"], queryFn: () => api.get<Booking[]>("/api/bookings"), enabled: !!campaign });
@@ -276,6 +298,21 @@ function BookingPanel({ space, screen, slots, title }: {
   const allDays = start && end ? daysIn(start, end, [1, 2, 3, 4, 5, 6, 7]) : 0;
   const capGroup = capacity ? groups.find(g => g.label === capacity.label && picks.some(p => p.key === g.key)) : null;
   const lowest = Math.min(...issues.filter(i => i.label === capacity?.label).map(i => i.playsLeft));
+
+  // How booked each time slot is: on the picked dates, or on the first 30 bookable days until some are picked.
+  const fillStart = start && end ? start : earliest;
+  const fillEnd = start && end ? end : addDays(earliest, 29);
+  const fillWhen = start && end ? "on your dates" : `from ${fmtSpan(fillStart, fillEnd)}`;
+  const availability = useAvailability(space.id, screen.id, monthsBetween(fillStart, fillEnd));
+  // The price check knows the plays and is newer, so it decides once there is something to price.
+  const fullDays = !body && start && end
+    ? fullOnLabel(datesBetween(start, end).filter(d => isDateFull(availability.room, groups, picks, adSeconds, d)))
+    : null;
+  const issueKey = issues.map(i => `${i.label} ${i.date}`).join();
+  // It found a full day: reload the marks so the calendar agrees with it.
+  useEffect(() => {
+    if (issueKey) void queryClient.invalidateQueries({ queryKey: [AVAILABILITY_KEY, space.id, screen.id] });
+  }, [issueKey, queryClient, space.id, screen.id]);
 
   const canReview = !!campaign && !!start && !!end && picks.length > 0 && !quote.pending && !quote.error && quote.total != null;
 
@@ -320,6 +357,7 @@ function BookingPanel({ space, screen, slots, title }: {
               <div className="flex flex-wrap items-center gap-3">
                 <span className="text-sm font-medium leading-5">{fmtSpan(start, end)}</span>
                 {capacity ? <Badge tone="warning">{issues.length === 1 ? `${capacity.label} is full on ${fmtDay(capacity.date)}` : `Full on ${issues.length} days`}</Badge>
+                  : fullDays ? <Badge tone="warning">{fullDays}</Badge>
                   : <AvailabilityBadge open={totalDays} total={allDays} />}
               </div>
             ) : (
@@ -331,13 +369,18 @@ function BookingPanel({ space, screen, slots, title }: {
             <h2 className="m-0 text-base font-semibold leading-6">Time slots</h2>
             <p className="m-0 text-xs leading-4 text-[#656972]">The price a day follows the plays you pick. Prices are for a 15-second ad.</p>
             {groups.length === 0 && <p className="m-0 text-sm text-[#4a4d56]">This screen has no time slots yet.</p>}
-            {groups.map(g => (
-              <SlotRow key={g.key} group={g} picked={picks.some(p => p.key === g.key)} plays={playsFor(g.key)}
-                onToggle={() => toggle(g)} onPlays={n => setPlays(g.key, n)} adSeconds={adSeconds} start={start} end={end}
-                full={issues.some(i => i.label === g.label) && picks.some(p => p.key === g.key)
-                  ? `Full on ${issues.filter(i => i.label === g.label).length === 1 ? fmtDay(issues.find(i => i.label === g.label)!.date) : `${issues.filter(i => i.label === g.label).length} days`}`
-                  : null} />
-            ))}
+            {groups.map(g => {
+              const picked = picks.some(p => p.key === g.key);
+              const fill = availability.ready ? groupFill(availability.room, g, fillStart, fillEnd) : null;
+              return (
+                <SlotRow key={g.key} group={g} picked={picked} plays={playsFor(g.key)}
+                  fill={fill ? { pct: fill.pct, full: fill.full, when: fillWhen } : availability.loading ? "checking" : null}
+                  onToggle={() => toggle(g)} onPlays={n => setPlays(g.key, n)} adSeconds={adSeconds} start={start} end={end}
+                  full={picked && issues.some(i => i.label === g.label)
+                    ? `Full on ${issues.filter(i => i.label === g.label).length === 1 ? fmtDay(issues.find(i => i.label === g.label)!.date) : `${issues.filter(i => i.label === g.label).length} days`}`
+                    : fill && !fill.full && start && end && !(picked && body) ? fullOnLabel(fill.fullDates) : null} />
+              );
+            })}
           </div>
           <hr className={hrCn} />
           <KeyValues total rows={[
@@ -370,6 +413,7 @@ function BookingPanel({ space, screen, slots, title }: {
       )}
       <DatesDialog open={datesOpen} onOpenChange={setDatesOpen} title={title} start={start} end={end} openDays={openDays}
         campaignDates={campaign ? { start: campaign.start_date.slice(0, 10), end: campaign.end_date.slice(0, 10) } : null}
+        spaceId={space.id} screenId={screen.id} groups={groups} picks={picks} adSeconds={adSeconds}
         onApply={(s, e) => setDates([s, e])} />
     </aside>
   );

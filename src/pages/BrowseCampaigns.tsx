@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { AppLayout } from "@/components/AppLayout";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import { MapPin, CalendarRange, DollarSign, Monitor, Plus } from "lucide-react";
+import { MapPin, CalendarRange, Monitor, Plus } from "lucide-react";
 import { CreateCampaignModal } from "@/components/CreateCampaignModal";
 
 type Campaign = {
@@ -114,12 +114,6 @@ const BrowseCampaigns = ({ isMarketplace = false }: BrowseCampaignsProps) => {
 
                   <div className="mt-3 flex flex-wrap gap-x-3 gap-y-1.5">
                     {c.location && <MetaChip icon={MapPin} label={c.location} />}
-                    {c.total_budget != null && (
-                      <MetaChip
-                        icon={DollarSign}
-                        label={`$${c.total_budget.toLocaleString()}${c.budget_period ? ` / ${c.budget_period}` : ""}`}
-                      />
-                    )}
                     {c.ad_type && <MetaChip icon={Monitor} label={fmt(c.ad_type)} />}
                     {(c.start_date || c.end_date) && (
                       <MetaChip

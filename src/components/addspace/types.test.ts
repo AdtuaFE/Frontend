@@ -88,6 +88,11 @@ describe("slotErrors", () => {
     expect(slotErrors([slot("a", { pricePerDay: "" })])).toEqual({ "slot.a": "Set a price above $0" });
   });
 
+  it("refuses a price with fractions of a cent", () => {
+    expect(slotErrors([slot("a", { pricePerDay: "65.555" })])).toEqual({ "slot.a": "Use at most 2 decimals" });
+    expect(slotErrors([slot("a", { pricePerDay: "65.55" })])).toEqual({});
+  });
+
   it("matches the API's time rules", () => {
     const timeError = (p: Partial<TimeSlot>) => slotErrors([slot("a", p)])["slot.a.time"];
     expect(timeError({ startTime: "11:15" })).toBe("Times must be on the hour or half hour");

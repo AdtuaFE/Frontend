@@ -16,6 +16,8 @@ import {
 import { AppLayout } from "@/components/AppLayout";
 import { api } from "@/lib/api";
 import { fmt } from "@/lib/utils";
+import { fmtPrice } from "@/components/browse/browseData";
+import { WHOLE_CENTS_ERROR } from "@/lib/money";
 import { toast } from "sonner";
 import { EditSpaceModal } from "@/components/EditSpaceModal";
 import { CreateBookingModal, type SpaceInfo } from "@/components/CreateBookingModal";
@@ -28,7 +30,7 @@ import {
   type BroadcasterScreen,
 } from "@/lib/screenAllowance";
 import {
-  SHORT_DAYS, buildSlotPatchPayload, groupSlotsByCard, isSlotEditFormComplete,
+  SHORT_DAYS, buildSlotPatchPayload, groupSlotsByCard, isSlotEditFormComplete, slotPriceTooPrecise,
   toGroupEditForm, toSlotEditForm,
   type ScreenSlot as Slot, type SlotCard, type SlotEditForm, type SlotFieldVariance,
 } from "@/lib/slots";
@@ -589,7 +591,7 @@ const SpaceDetail = () => {
                       </div>
                       <p className="text-xs text-muted-foreground">
                         {b.start_date} – {b.end_date}
-                        {b.total_price != null && ` · $${b.total_price.toLocaleString()}`}
+                        {b.total_price != null && ` · ${fmtPrice(b.total_price)}`}
                       </p>
                       {b.booking_slots && b.booking_slots.length > 0 && (
                         <div className="flex flex-wrap gap-1.5 mt-1">
@@ -834,6 +836,9 @@ const SpaceDetail = () => {
                                         onChange={e => setSlotEditForm(f => ({ ...f, total_price: e.target.value }))}
                                         className="h-8 text-sm rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
                                       />
+                                      {slotPriceTooPrecise(slotEditForm) && (
+                                        <p role="alert" className="text-xs text-red-600">{WHOLE_CENTS_ERROR}</p>
+                                      )}
                                     </div>
                                   </div>
                                 </div>
@@ -841,7 +846,7 @@ const SpaceDetail = () => {
                                 <div className="mt-1 flex flex-wrap gap-x-4 text-xs text-muted-foreground">
                                   <span>{primary.est_impressions_per_playback.toLocaleString()} imp/play</span>
                                   <span>{primary.daily_capacity_playbacks.toLocaleString()} plays/day cap</span>
-                                  <span>${primary.total_price.toLocaleString()}/day</span>
+                                  <span>{fmtPrice(primary.total_price)}/day</span>
                                 </div>
                               ) : null}
                             </div>
@@ -957,12 +962,15 @@ const SpaceDetail = () => {
                                             className="h-7 text-xs"
                                             aria-label="Price / day"
                                           />
+                                          {slotPriceTooPrecise(slotEditForm) && (
+                                            <p role="alert" className="col-span-full text-xs text-red-600">{WHOLE_CENTS_ERROR}</p>
+                                          )}
                                         </div>
                                       ) : (
                                         <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                                           <span>{slot.est_impressions_per_playback.toLocaleString()} imp/play</span>
                                           <span>{slot.daily_capacity_playbacks.toLocaleString()} plays/day</span>
-                                          <span>${slot.total_price.toLocaleString()}/day</span>
+                                          <span>{fmtPrice(slot.total_price)}/day</span>
                                         </div>
                                       )}
                                     </div>

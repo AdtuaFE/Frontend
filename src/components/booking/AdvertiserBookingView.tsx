@@ -19,7 +19,7 @@ import { advertiserStatus, answerDeadline, isReturned, type StatusTone } from ".
 import { Banner, Crumbs, KeyValues, StatusPill, Timeline, TonePill, cardCn } from "./bookingUi";
 import { CancelBookingDialog } from "./CancelBookingDialog";
 import { PauseAdsDialog, ReleaseSlotDialog, type TimeSlotGroup } from "./SlotActionDialogs";
-import { PAUSABLE, RELEASABLE, RESUMABLE, joinNames, pauseSlot, runOnRows } from "./slotActions";
+import { PAUSABLE, RELEASABLE, RESUMABLE, joinNames, pauseSlot, runOnRows, slotActivity, timeSlotNames } from "./slotActions";
 import { screenTitle } from "./ScreenDetail";
 
 export type ViewBookingSlot = {
@@ -84,7 +84,7 @@ const fmtWhen = (iso: string) =>
  */
 export function AdvertiserBookingView({
   booking, campaign, space, image, slots, screens, ad, onWithdraw, withdrawing, onDrop, onMove, slotBusy,
-  onUpload, uploading, uploadBlocked, adsSection, reviewsSection, onChanged, campaignPaused,
+  onUpload, uploading, uploadBlocked, adsSection, reviewsSection, adMissing, onChanged, campaignPaused,
 }: {
   booking: ViewBooking;
   campaign: { id: number; name: string } | undefined;
@@ -102,6 +102,8 @@ export function AdvertiserBookingView({
   uploading: boolean;
   uploadBlocked?: string;
   adsSection: ReactNode;
+  /** The request has ads but none is active, so the broadcaster can't approve it until one is added. */
+  adMissing?: boolean;
   reviewsSection: ReactNode;
   /** Refetch the booking and wallet after a cancel, pause, resume or release. */
   onChanged: () => Promise<unknown>;
@@ -169,6 +171,9 @@ export function AdvertiserBookingView({
       : SLOT_LOOK[s] ?? { label: s, tone: "neutral" as const };
 
   const liveRows = rows.filter(r => r.releasable);
+  // One name per time slot, with days and hours added when two share a label (dialogs, activity).
+  const nameList = timeSlotNames(rows.map(r => ({ label: r.label, schedule: r.group.schedule })));
+  const nameOf = (key: string) => nameList[rows.findIndex(r => r.key === key)] ?? key;
   const booked = bss.filter(b => RELEASABLE.has(b.status)).reduce((n, b) => n + Number(b.reserved_price || 0), 0);
   const today = isoOf(new Date());
   const pausingRow = rows.find(r => r.key === pausing && r.pausable);
@@ -209,7 +214,18 @@ export function AdvertiserBookingView({
       Find similar screens
     </Link>
   );
-  if (status === "waiting") {
+  if (status === "waiting" && adMissing) {
+    // Its only ad was archived: the request is waiting on the advertiser now, not the broadcaster.
+    banner = (
+      <Banner tone="warning" icon={TriangleAlert} title={`Add an ad so ${name} can approve this request`}
+        actions={<>
+          <Btn size="sm" disabled={uploading || !!uploadBlocked} onClick={onUpload}><Upload aria-hidden />Add ad</Btn>
+          <Btn size="sm" disabled={withdrawing} onClick={() => setConfirmWithdraw(true)}>Withdraw request</Btn>
+        </>}>
+        Your ad was taken off this request. Upload a new one, or make an earlier one active again under Creative assets. {name} has until the end of {fmtDay(deadline)} to answer.
+      </Banner>
+    );
+  } else if (status === "waiting") {
     banner = (
       <Banner tone="warning" icon={Clock} title={`${name} has until the end of ${fmtDay(deadline)} to answer`}
         actions={<Btn size="sm" disabled={withdrawing} onClick={() => setConfirmWithdraw(true)}>Withdraw request</Btn>}>
@@ -262,7 +278,10 @@ export function AdvertiserBookingView({
   const sumReserved = (rows: ViewBookingSlot[]) => rows.reduce((n, b) => n + Number(b.reserved_price || 0), 0);
   const requested = sumReserved(bss) || total;
   const keptTotal = sumReserved(bss.filter(b => b.status !== "dropped" && b.status !== "rescheduled")) || total;
-  const moneyRows: [string, string][] = [["Booking total", fmtPrice(status === "cancelled" ? keptTotal : total)]];
+  // The Money card and the table footer show the same total. While the booking runs that's the
+  // backend's total_price, which drops as time slots are released; once cancelled it's what was booked.
+  const bookingTotal = status === "cancelled" ? keptTotal : total;
+  const moneyRows: [string, string][] = [["Booking total", fmtPrice(bookingTotal)]];
   if (status === "waiting" || status === "not_approved") moneyRows.push(["On hold", fmtPrice(total)]);
   else if (status === "scheduled") moneyRows.push(["Paid when it plays", fmtPrice(total)]);
   else if (status === "playing") {
@@ -281,6 +300,10 @@ export function AdvertiserBookingView({
   if (status === "declined") activity.push({ title: `Declined, ${fmtPrice(total)} returned`, now: true });
   if (status === "expired") activity.push({ title: `Expired, ${fmtPrice(total)} returned`, time: fmtDay(addDays(deadline, 1)), now: true });
   if (status === "cancelled") activity.push({ title: "Cancelled", now: true });
+  // Releases and pauses, without a time (the rows carry none). A resume leaves nothing behind to show.
+  for (const title of slotActivity(rows.map(r => ({ name: nameOf(r.key), statuses: r.statuses, paused: r.paused })), status === "cancelled")) {
+    activity.push({ title });
+  }
   if (booking.accepted_at) activity.push({ title: `Approved by ${name}`, time: fmtWhen(booking.accepted_at) });
   activity.push({ title: `Request sent, ${fmtPrice(requested)} on hold`, time: fmtWhen(booking.created_at) });
 
@@ -417,7 +440,7 @@ export function AdvertiserBookingView({
                   <tr className="bg-[#f8faff] text-sm font-medium text-[#1a1d25]">
                     <td className="border-t border-[#e3e5ea] p-4">Total for {allDays} day{allDays === 1 ? "" : "s"}</td>
                     <td className="border-t border-[#e3e5ea]" /><td className="border-t border-[#e3e5ea]" /><td className="border-t border-[#e3e5ea]" />
-                    <td className="border-t border-[#e3e5ea] p-4 text-right tabular-nums">{fmtPrice(status === "cancelled" || bss.some(b => b.status === "released") ? keptTotal : total)}</td>
+                    <td className="border-t border-[#e3e5ea] p-4 text-right tabular-nums">{fmtPrice(bookingTotal)}</td>
                     {live && <td className="border-t border-[#e3e5ea]" />}
                   </tr>
                 </tbody>
@@ -482,7 +505,7 @@ export function AdvertiserBookingView({
 
       {live && (
         <CancelBookingDialog open={cancelOpen} onOpenChange={setCancelOpen} bookingId={booking.id} screenTitle={title} name={name}
-          slotNames={joinNames(liveRows.map(r => r.label))} startDate={booking.start_date} endDate={booking.end_date}
+          slotNames={joinNames(liveRows.map(r => nameOf(r.key)))} startDate={booking.start_date} endDate={booking.end_date}
           acceptedAt={booking.accepted_at} fromOffer={booking.offer_space_id != null} booked={booked}
           partlyReleased={bss.some(b => b.status === "released")} onDone={onChanged} />
       )}
@@ -493,7 +516,7 @@ export function AdvertiserBookingView({
       {releasingRow && (
         <ReleaseSlotDialog open onOpenChange={o => { if (!o) setReleasing(null); }} bookingId={booking.id} screenTitle={title}
           group={releasingRow.group} startDate={booking.start_date} endDate={booking.end_date}
-          others={liveRows.filter(r => r.key !== releasingRow.key).map(r => r.label)}
+          others={liveRows.filter(r => r.key !== releasingRow.key).map(r => nameOf(r.key))}
           started={today >= booking.start_date.slice(0, 10)} onDone={onChanged} />
       )}
     </div>

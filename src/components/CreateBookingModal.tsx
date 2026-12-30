@@ -7,9 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { spotsFor } from "@/lib/creative";
 import { useDebounced } from "@/hooks/use-debounced";
 import { fmtMoney } from "@/components/campaigns/campaignData";
+import { fmtPrice } from "@/components/browse/browseData";
+import { floorCents } from "@/lib/money";
 import { CreativePicker, type Creative } from "@/components/booking/CreativePicker";
 import { WalletShortfall } from "@/components/booking/WalletShortfall";
 import { useWalletAvailable } from "@/components/booking/useWalletAvailable";
@@ -227,6 +230,7 @@ export function CreateBookingModal({ open, onOpenChange, space, defaultCampaignI
         if (creative!.video) form.append("asset_duration_seconds", String(creative!.seconds));
         booking = await api.postMultipart<CreatedBooking>("/api/bookings", form);
       }
+      refreshActionItems(queryClient);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["bookings"] }),
         queryClient.invalidateQueries({ queryKey: ["wallet"] }),
@@ -356,7 +360,7 @@ export function CreateBookingModal({ open, onOpenChange, space, defaultCampaignI
                                       <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                                         <span>{slot.est_impressions_per_playback} imp/play</span>
                                         <span>{slot.daily_capacity_playbacks.toLocaleString()} spots/day</span>
-                                        <span>${slot.total_price.toLocaleString()}/day</span>
+                                        <span>{fmtPrice(slot.total_price)}/day</span>
                                       </div>
                                       {isChecked && (
                                         <div className="mt-2 flex items-center gap-2">
@@ -422,7 +426,7 @@ export function CreateBookingModal({ open, onOpenChange, space, defaultCampaignI
               {price != null && (
                 <span className="ml-2 text-xs opacity-75">
                   {creative ? "" : "for a 15-second ad · "}
-                  {walletAvailable != null && `wallet has ${fmtMoney(walletAvailable)}`}
+                  {walletAvailable != null && `wallet has ${fmtMoney(floorCents(walletAvailable))}`}
                 </span>
               )}
             </div>

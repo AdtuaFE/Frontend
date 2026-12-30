@@ -3,7 +3,7 @@ import { useParams, useNavigate } from "react-router-dom";
 import { useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import {
   ArrowLeft, XCircle, CheckCircle, Plus, Upload, Film,
-  Archive, RefreshCw, Trash2, MessageSquare, Star, Clock,
+  Archive, RefreshCw, Trash2, MessageSquare, Star, Clock, AlertCircle,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -18,12 +18,16 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { AppLayout } from "@/components/AppLayout";
 import { fmtMoney } from "@/components/campaigns/campaignData";
+import { fmtPrice } from "@/components/browse/browseData";
+import { pausedSlots } from "@/components/booking/heldNote";
 import { useAuth } from "@/context/AuthContext";
-import { api } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { spotsFor } from "@/lib/creative";
 import { toast } from "sonner";
 import { AdvertiserBookingView } from "@/components/booking/AdvertiserBookingView";
 import { cardCn } from "@/components/booking/bookingUi";
+import { approvalCompletesBooking, missingActiveAd } from "@/components/booking/missingAd";
 
 type SlotStatus = "pending" | "approved" | "rejected" | "dropped" | "rescheduled" | "cancelled" | "held" | "released" | "completed";
 
@@ -37,6 +41,8 @@ type BookingSlot = {
   daily_playbacks_allocated: number;
   reserved_price: number | string;
   status: SlotStatus;
+  /** Paused by the advertiser's campaign pause (true) rather than on its own (false). */
+  auto_held?: boolean;
 };
 
 const SLOT_STATUS: Record<SlotStatus, { label: string; cn: string }> = {
@@ -287,10 +293,13 @@ const BookingDetail = () => {
     enabled: !!id,
   });
 
-  const { data: campaign } = useQuery<Campaign>({
+  const { data: campaign, isPending: campaignPending } = useQuery<Campaign>({
     queryKey: ["campaign", booking?.campaign_id],
     queryFn: () => api.get<Campaign>(`/api/campaigns/${booking!.campaign_id}`),
     enabled: !!booking,
+    // An owner gets 404 here while the campaign is paused (only public, active campaigns are shown to
+    // them). Retrying a 4xx would only delay the page; network and server errors still retry.
+    retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 3,
   });
 
   const { data: space } = useQuery<Space>({
@@ -335,10 +344,13 @@ const BookingDetail = () => {
   });
 
   // Swaps change the booking's has_pending_creative_review too, so both refresh together.
-  const invalidateAssets = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["booking-assets", Number(id)] }),
-    queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
-  ]);
+  const invalidateAssets = () => {
+    refreshActionItems(queryClient);
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["booking-assets", Number(id)] }),
+      queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
+    ]);
+  };
 
   const isBookingBroadcaster = !!user && !!booking && user.id === booking.broadcaster_id;
   const isBookingAdvertiser = !!user && !!campaign && user.id === campaign.advertiser_id;
@@ -353,6 +365,7 @@ const BookingDetail = () => {
     setCancelling(true);
     try {
       await api.patch(`/api/bookings/${booking.id}/status`, { status: "cancelled" });
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["booking", booking.id] });
       await queryClient.invalidateQueries({ queryKey: ["bookings"] });
       toast.success(isBookingAdvertiser ? "Request withdrawn" : "Booking cancelled");
@@ -368,6 +381,7 @@ const BookingDetail = () => {
     setBookingActioning(true);
     try {
       await api.patch(`/api/bookings/${booking.id}/status`, { status: pendingStatusAction });
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["booking", booking.id] });
       await queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] });
       toast.success(pendingStatusAction === "accepted" ? "Booking accepted" : "Booking rejected");
@@ -379,11 +393,14 @@ const BookingDetail = () => {
     }
   };
 
-  const refreshBooking = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
-    queryClient.invalidateQueries({ queryKey: ["bookings"] }),
-    queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] }),
-  ]);
+  const refreshBooking = () => {
+    refreshActionItems(queryClient);
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["booking", Number(id)] }),
+      queryClient.invalidateQueries({ queryKey: ["bookings"] }),
+      queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] }),
+    ]);
+  };
 
   const handleSlotReview = async (bs: BookingSlot, decision: "approved" | "rejected") => {
     if (!booking) return;
@@ -595,9 +612,14 @@ const BookingDetail = () => {
 
   const canCancel = booking.status === "pending" && isBookingAdvertiser;
   const bookingSlots = booking.booking_slots ?? [];
+  // Owner side: why a time slot reads "Ads paused" (the campaign pause, or the advertiser's own pause).
+  const paused = pausedSlots(bookingSlots);
   const turnedDown = bookingSlots.filter(bs => bs.status === "rejected");
   // A slot holds 15-second spots; with the ad's length known, show them as plays.
   const activeAsset = assets.find(a => a.status === "active");
+  // Its only ad was archived: the approval that would accept it is refused until an ad is active again.
+  const adMissing = booking.status === "pending" && missingActiveAd(assets);
+  const NEEDS_AD_TITLE = "Waiting for the advertiser's ad";
   const spotsPerPlay = activeAsset ? spotsFor(activeAsset.duration_seconds ?? 15) : null;
   const playsOf = (bs: BookingSlot) => (spotsPerPlay ? Math.round(bs.daily_playbacks_allocated / spotsPerPlay) : null);
   const dailyLabel = (bs: BookingSlot) => {
@@ -661,6 +683,16 @@ const BookingDetail = () => {
             onChange={handleFileChange}
           />
 
+          {adMissing && (isBookingAdvertiser || isBookingBroadcaster) && (
+            <div className="flex gap-2.5 rounded-lg border border-orange-200 bg-orange-50 px-4 py-3 text-sm text-orange-900">
+              <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+              <p>
+                {isBookingAdvertiser
+                  ? "This request has no active ad, so the broadcaster can't approve it. Upload a new ad, or make an earlier one active again."
+                  : "The advertiser's ad was taken off this request. You can approve it once they add one, and you can still turn it down."}
+              </p>
+            </div>
+          )}
           {pendingSwap && (isBookingAdvertiser || isBookingBroadcaster) && (
             <div className="flex gap-2.5 rounded-lg border border-yellow-200 bg-yellow-50 px-4 py-3 text-sm text-yellow-800">
               <Clock className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
@@ -798,6 +830,7 @@ const BookingDetail = () => {
           onUpload={() => fileInputRef.current?.click()}
           uploading={uploading}
           uploadBlocked={uploadBlockedTitle}
+          adMissing={adMissing}
           adsSection={<section className={`${cardCn} flex flex-col gap-4 p-6`}>{assetsBlock}</section>}
           reviewsSection={booking.status === "completed" ? <section className={`${cardCn} p-6`}>{reviewsBlock}</section> : null}
           onChanged={() => Promise.all([refreshBooking(), queryClient.invalidateQueries({ queryKey: ["wallet"] })])}
@@ -863,7 +896,7 @@ const BookingDetail = () => {
           <Field label="End date" value={booking.end_date} />
           <Field label="Agreed CPM" value={booking.agreed_cpm != null ? `$${booking.agreed_cpm}` : null} />
           <Field label="Total price"
-            value={booking.total_price != null ? `$${booking.total_price.toLocaleString()}` : null} />
+            value={booking.total_price != null ? fmtPrice(Number(booking.total_price)) : null} />
           {bookingSlots.length > 0 && (
             <div className="col-span-2 sm:col-span-3">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Time slots</p>
@@ -880,6 +913,17 @@ const BookingDetail = () => {
                   );
                 })}
               </div>
+              {/* Only once we know this isn't the advertiser's own booking: a self-booking switches to the advertiser view when the campaign loads. */}
+              {!campaignPending && paused.byCampaign.length > 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  The advertiser paused this campaign, so its ads on {paused.byCampaign.map(id => slotName(id)).join(", ")} are paused too. The time slots stay reserved for this booking.
+                </p>
+              )}
+              {!campaignPending && paused.byAdvertiser.length > 0 && (
+                <p className="mt-2 text-xs text-muted-foreground">
+                  The advertiser paused ads on {paused.byAdvertiser.map(id => slotName(id)).join(", ")}. The time slots stay reserved for this booking.
+                </p>
+              )}
             </div>
           )}
         </div>
@@ -891,6 +935,12 @@ const BookingDetail = () => {
             <p className="text-sm text-muted-foreground mb-4">
               Approve the slots you can run and turn down the ones you can't. The booking is accepted once every slot is approved.
             </p>
+            {adMissing && (
+              <p className="mb-4 flex gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                Waiting for the advertiser's ad: the last approval opens up once they add one. You can still turn slots down.
+              </p>
+            )}
             <div className="divide-y rounded-lg border">
               {bookingSlots.map(bs => {
                 const status = SLOT_STATUS[bs.status];
@@ -907,7 +957,9 @@ const BookingDetail = () => {
                           onClick={() => handleSlotReview(bs, "rejected")}>
                           Turn down
                         </Button>
-                        <Button size="sm" disabled={slotActioning !== null}
+                        <Button size="sm"
+                          disabled={slotActioning !== null || (adMissing && approvalCompletesBooking(bookingSlots, bs.slot_id))}
+                          title={adMissing && approvalCompletesBooking(bookingSlots, bs.slot_id) ? NEEDS_AD_TITLE : undefined}
                           className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e]"
                           onClick={() => handleSlotReview(bs, "approved")}>
                           Approve
@@ -972,6 +1024,12 @@ const BookingDetail = () => {
             <p className="text-sm text-muted-foreground mb-4">
               An advertiser has requested to book your space. Accept or reject this booking.
             </p>
+            {adMissing && (
+              <p className="mb-4 flex gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
+                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
+                Waiting for the advertiser's ad: you can accept once they add one. You can still reject it.
+              </p>
+            )}
             <div className="flex gap-3">
               <Button
                 variant="outline" disabled={bookingActioning}
@@ -980,7 +1038,8 @@ const BookingDetail = () => {
                 <XCircle className="h-4 w-4" /> Reject
               </Button>
               <Button
-                disabled={bookingActioning}
+                disabled={bookingActioning || adMissing}
+                title={adMissing ? NEEDS_AD_TITLE : undefined}
                 className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e] gap-1.5"
                 onClick={() => setPendingStatusAction("accepted")}>
                 <CheckCircle className="h-4 w-4" /> Accept

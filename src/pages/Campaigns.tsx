@@ -10,6 +10,7 @@ import {
   type Booking, type Campaign, type CampaignStatus, type Offer,
 } from "@/components/campaigns/campaignData";
 import { api } from "@/lib/api";
+import { floorCents } from "@/lib/money";
 import emptyArt from "@/assets/campaigns/plan-first-campaign.png";
 
 const TABS: { key: "all" | CampaignStatus; label: string }[] = [
@@ -98,7 +99,7 @@ export default function Campaigns() {
           <div className="flex items-center gap-3">
             <span className="flex items-center gap-2 text-sm leading-5">
               <span className="flex items-center gap-1 text-text-secondary"><WalletCards className="size-4" aria-hidden="true" />Available balance</span>
-              <span className="font-medium text-text-primary">{walletAmount === null ? "—" : fmtCampaignMoney(walletAmount)}</span>
+              <span className="font-medium text-text-primary">{walletAmount === null ? "—" : fmtCampaignMoney(floorCents(walletAmount))}</span>
             </span>
             <CampaignButton variant="primary" onClick={() => navigate("/campaigns/new")}>
               <Plus aria-hidden="true" />Create campaign

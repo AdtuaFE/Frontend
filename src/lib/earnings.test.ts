@@ -29,6 +29,19 @@ describe("summarizeEarnings", () => {
     expect(monthLabel("2026-12")).toBe("December 2026");
   });
 
+  it("counts a payout's carried fraction as waiting, never as earned or as a booking (BE #55)", () => {
+    // Two credits of 0.5416666667 were paid out as $1.08; the 0.0033333334 left waits in a carry entry.
+    const withCarry = summarizeEarnings([
+      e(10, 50, "0.5416666667", "2026-12-20T10:00:00Z", true),
+      e(11, 50, "0.5416666667", "2026-12-20T11:00:00Z", true),
+      { id: 12, booking_id: null, kind: "carry", amount: "0.0033333334", created_at: "2026-12-21T00:00:00Z", status: "accrued", payout_batch_id: null },
+      e(13, 51, 2, "2026-12-22T10:00:00Z"),
+    ]);
+    expect(withCarry).toMatchObject({ earned: 3.08, paid: 1.08, waiting: 2 });
+    expect(withCarry.bookings.map(b => b.bookingId)).toEqual([51, 50]);
+    expect(withCarry.months).toEqual([{ month: "2026-12", earned: 3.08 }]);
+  });
+
   it("is all zeros with no plays yet", () => {
     expect(summarizeEarnings([])).toEqual({ earned: 0, paid: 0, waiting: 0, bookings: [], months: [] });
   });

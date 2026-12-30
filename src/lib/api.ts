@@ -27,8 +27,11 @@ export class ApiError extends Error {
   }
 }
 
-async function parseResponse<T>(res: Response): Promise<T> {
-  if (res.status === 401) {
+/** The one request where a 401 means wrong details, not an expired session. */
+const SIGN_IN_PATH = '/api/signin';
+
+async function parseResponse<T>(res: Response, path?: string): Promise<T> {
+  if (res.status === 401 && path !== SIGN_IN_PATH) {
     window.location.href = '/signin';
     throw new ApiError('Unauthorized', 401);
   }
@@ -77,7 +80,7 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     },
   });
 
-  return parseResponse<T>(res);
+  return parseResponse<T>(res, path);
 }
 
 // Session check on page load: a 401 just means "not signed in", so it must not

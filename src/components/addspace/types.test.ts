@@ -1,5 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { emptyDraft, emptyScreen, screenNameError, slotErrors, toScreenRequests, type SpaceDraft, type TimeSlot } from "./types";
+import {
+  emptyDraft, emptyScreen, fieldValue, refusalTarget, remainingErrors, screenNameError, slotErrors, toCreateSpacePayload,
+  toScreenRequests, upgradeDraft,
+  type SpaceDraft, type TimeSlot,
+} from "./types";
 
 function draftWith(screens: SpaceDraft["screens"]): SpaceDraft {
   return { ...emptyDraft(), screens };
@@ -153,5 +157,65 @@ describe("screenNameError", () => {
   it("rejects a name already used in the space, ignoring case and spaces", () => {
     expect(screenNameError(" lobby ", ["Lobby"])).toMatch(/already has/);
     expect(screenNameError("Lobby 2", ["Lobby"])).toBeNull();
+  });
+});
+
+describe("toCreateSpacePayload", () => {
+  it("sends the venue type, and the first screen's details as the space's", () => {
+    const first = { ...emptyScreen(), displayType: "lcd", widthPx: "1920", heightPx: "1080", sizeInches: "55" };
+    const payload = toCreateSpacePayload({ ...draftWith([first, emptyScreen()]), name: "Gym", venueType: "gym", city: "Chicago" });
+    expect(payload).toMatchObject({
+      space_type: "digital_screen", venue_type: "gym", display_type: "lcd",
+      width_px: 1920, height_px: 1080, size_label: '55"', country: "US",
+    });
+  });
+});
+
+describe("upgradeDraft", () => {
+  it("keeps an older draft but clears types that no longer exist", () => {
+    const old = {
+      name: "Corner", spaceType: "poster", country: "",
+      screens: [{ id: "a", name: "Window", displayType: "static", sizeLabel: '43"', formats: ["MP4"], orientation: "Street", slots: [slot("s")] }],
+    } as unknown as SpaceDraft;
+    const draft = upgradeDraft(old);
+    expect(draft).toMatchObject({ name: "Corner", venueType: "", country: "US" });
+    expect(draft.screens[0]).toMatchObject({ id: "a", name: "Window", displayType: "", sizeInches: "43", blockedDates: [] });
+    expect(draft.screens[0].slots).toHaveLength(1);
+  });
+
+  it("leaves a current draft as it is", () => {
+    const draft = { ...draftWith([{ ...emptyScreen(), displayType: "projection", sizeInches: "100" }]), venueType: "bar", country: "CA" };
+    expect(upgradeDraft(draft)).toEqual(draft);
+  });
+});
+
+describe("refusalTarget", () => {
+  const draft = draftWith([{ ...emptyScreen(), id: "a" }]);
+
+  it("points to the earliest step the server's message is about", () => {
+    const message = "display_type must be one of: digital_led, lcd, projection\ncity is required";
+    expect(refusalTarget(message, draft)).toEqual({ step: "location", errors: { city: "City is required" } });
+    expect(refusalTarget("display_type must be one of: lcd", draft)).toEqual({
+      step: "screens", errors: { "screen.a.displayType": "Pick a display type" },
+    });
+  });
+
+  it("is null when the message isn't about a field in the flow", () => {
+    expect(refusalTarget("Request failed", draft)).toBeNull();
+  });
+});
+
+describe("remainingErrors", () => {
+  it("drops a message once its field is right and never adds new ones", () => {
+    expect(remainingErrors({ a: "Missing", b: "Missing" }, { b: "Too long", c: "Missing" })).toEqual({ b: "Too long" });
+  });
+
+  it("keeps the API's message until that field changes", () => {
+    const before = { ...emptyDraft(), venueType: "gym", city: "Paris" };
+    const shown = { venueType: "Pick a venue type" };
+    const after = (draft: SpaceDraft) =>
+      remainingErrors(shown, {}, key => fieldValue(before, key) === fieldValue(draft, key));
+    expect(after({ ...before, city: "Rome" })).toEqual(shown);
+    expect(after({ ...before, venueType: "bar" })).toEqual({});
   });
 });

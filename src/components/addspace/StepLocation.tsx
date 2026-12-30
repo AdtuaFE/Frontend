@@ -121,7 +121,7 @@ export function StepLocation({
           <Field label="Country" required error={errors.country}>
             <Select value={draft.country} onValueChange={v => onChange({ country: v })}>
               <SelectTrigger className={`${errors.country ? fieldErrCn : fieldCn} justify-between`}>
-                <SelectValue placeholder="US" />
+                <SelectValue placeholder="Select a country" />
               </SelectTrigger>
               <SelectContent>
                 {/* Keep whatever the autocomplete filled in, even if it's off this list. */}

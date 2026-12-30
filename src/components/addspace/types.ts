@@ -1,33 +1,14 @@
 import { WHOLE_CENTS_ERROR, isWholeCents } from "@/lib/money";
+import { SPACE_TYPE, inchesLabel, isDisplayType, isVenueType, parseInches } from "@/lib/spaceTypes";
+
 /**
  * Draft model for the Add Space flow.
  *
  * On publish the space is created from `toCreateSpacePayload`, then its screens and their
- * multi-day slot batches from `toScreenRequests`. Blocked dates and per-screen display specs have no
- * endpoint yet, so they stay in the draft only.
+ * multi-day slot batches from `toScreenRequests`. The API keeps one display type, resolution and
+ * size per space, so they're asked once, on the first screen. Blocked dates have no endpoint yet,
+ * so they stay in the draft only.
  */
-
-export const SPACE_TYPES = [
-  { value: "billboard", label: "Billboard" },
-  { value: "digital_screen", label: "Digital screen" },
-  { value: "window_display", label: "Window display" },
-  { value: "poster", label: "Poster" },
-  { value: "transit_shelter", label: "Transit shelter" },
-  { value: "vehicle_wrap", label: "Vehicle wrap" },
-  { value: "projection", label: "Projection" },
-  { value: "other", label: "Other" },
-] as const;
-
-export const DISPLAY_TYPES = [
-  { value: "static", label: "Static" },
-  { value: "digital_led", label: "Digital LED" },
-  { value: "backlit", label: "Backlit" },
-  { value: "neon", label: "Neon" },
-  { value: "projection", label: "Projection" },
-  { value: "other", label: "Other" },
-] as const;
-
-export const AD_FORMATS = ["JPEG", "PNG", "WebP", "MP4"] as const;
 
 export const DAYS = [
   { key: "mon", label: "Mon" },
@@ -61,9 +42,8 @@ export type ScreenDraft = {
   displayType: string;
   widthPx: string;
   heightPx: string;
-  sizeLabel: string;
-  formats: string[];
-  orientation: string;
+  /** Diagonal, in inches. */
+  sizeInches: string;
   /** When set, this screen mirrors the referenced screen's slots instead of its own. */
   sameScheduleAs: string | null;
   slots: TimeSlot[];
@@ -82,7 +62,7 @@ export type PhotoDraft = {
 export type SpaceDraft = {
   name: string;
   description: string;
-  spaceType: string;
+  venueType: string;
   audience: string;
   addressLine1: string;
   addressLine2: string;
@@ -127,9 +107,7 @@ export function emptyScreen(): ScreenDraft {
     displayType: "",
     widthPx: "",
     heightPx: "",
-    sizeLabel: "",
-    formats: [],
-    orientation: "",
+    sizeInches: "",
     sameScheduleAs: null,
     slots: [emptySlot(0)],
     blockedDates: [],
@@ -140,13 +118,13 @@ export function emptyDraft(): SpaceDraft {
   return {
     name: "",
     description: "",
-    spaceType: "",
+    venueType: "",
     audience: "",
     addressLine1: "",
     addressLine2: "",
     city: "",
     region: "",
-    country: "",
+    country: "US",
     postalCode: "",
     geoLat: null,
     geoLng: null,
@@ -320,23 +298,23 @@ export function estDailyImpressions(screens: ScreenDraft[]): number {
 }
 
 /** Narrows the draft to the fields POST /api/spaces accepts today. */
-export function toCreateSpacePayload(draft: SpaceDraft, venueType?: string) {
+export function toCreateSpacePayload(draft: SpaceDraft) {
   const primary = draft.screens[0];
   const interests = draft.audience.split(",").map(s => s.trim()).filter(Boolean);
   return {
     name: draft.name,
     description: draft.description || undefined,
-    space_type: draft.spaceType,
-    display_type: primary?.displayType || "other",
+    space_type: SPACE_TYPE,
+    display_type: primary?.displayType,
     city: draft.city,
     country: draft.country,
     cpm: derivedCpm(draft.screens),
     width_px: primary?.widthPx ? Number(primary.widthPx) : undefined,
     height_px: primary?.heightPx ? Number(primary.heightPx) : undefined,
-    size_label: primary?.sizeLabel || undefined,
+    size_label: primary ? inchesLabel(primary.sizeInches) : undefined,
     est_daily_impressions: estDailyImpressions(draft.screens) || undefined,
     interests: interests.length ? interests : undefined,
-    venue_type: venueType || undefined,
+    venue_type: draft.venueType,
     address_line1: draft.addressLine1 || undefined,
     address_line2: draft.addressLine2 || undefined,
     region: draft.region || undefined,
@@ -382,6 +360,52 @@ export function toScreenRequests(draft: SpaceDraft): ScreenRequest[] {
   }));
 }
 
+/* ---------- refusals ---------- */
+
+/**
+ * Where to send the owner when the API refuses the space itself: the step and field it's about,
+ * in plain words. Null when the message isn't about a field in the flow.
+ */
+export function refusalTarget(
+  message: string, draft: SpaceDraft,
+): { step: StepKey; errors: Record<string, string> } | null {
+  const screen = draft.screens[0]?.id;
+  const fields: [RegExp, StepKey, string, string][] = [
+    [/^name\b/m, "basics", "name", "Space name is required"],
+    [/^venue_type\b/m, "basics", "venueType", "Pick a venue type"],
+    [/^city\b/m, "location", "city", "City is required"],
+    [/^country\b/m, "location", "country", "Pick a country"],
+    [/^display_type\b/m, "screens", `screen.${screen}.displayType`, "Pick a display type"],
+  ];
+  const hits = fields.filter(([pattern]) => pattern.test(message));
+  if (!hits.length) return null;
+  const step = hits[0][1];
+  return { step, errors: Object.fromEntries(hits.filter(h => h[1] === step).map(h => [h[2], h[3]])) };
+}
+
+/** The draft value a field's error key points at. */
+export function fieldValue(draft: SpaceDraft, key: string): unknown {
+  const [scope, id, field] = key.split(".");
+  if (scope === "screen") return draft.screens.find(s => s.id === id)?.[field as keyof ScreenDraft];
+  return draft[key as keyof SpaceDraft];
+}
+
+/**
+ * The messages still worth showing after an edit: those that still apply, with their current
+ * wording, plus any the API gave for a field that hasn't been touched since. Never adds new ones.
+ */
+export function remainingErrors(
+  shown: Record<string, string>,
+  now: Record<string, string>,
+  untouched: (key: string) => boolean = () => false,
+): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(shown)
+      .filter(([key]) => key in now || untouched(key))
+      .map(([key, message]) => [key, now[key] ?? message]),
+  );
+}
+
 /* ---------- draft persistence ---------- */
 
 const DRAFT_KEY = "adtua_space_draft";
@@ -394,13 +418,32 @@ export function saveDraft(draft: SpaceDraft, step: StepKey): void {
   }
 }
 
+type SavedScreen = Partial<ScreenDraft> & { sizeLabel?: string };
+
+/** Drafts saved before venue types and the current display types: keep what still applies. */
+export function upgradeDraft(saved: Partial<SpaceDraft>): SpaceDraft {
+  const blank = emptyDraft();
+  return {
+    ...blank,
+    ...saved,
+    venueType: isVenueType(saved.venueType ?? "") ? saved.venueType! : "",
+    country: saved.country || blank.country,
+    screens: ((saved.screens ?? blank.screens) as SavedScreen[]).map(({ sizeLabel, ...screen }) => ({
+      ...emptyScreen(),
+      ...screen,
+      displayType: isDisplayType(screen.displayType ?? "") ? screen.displayType! : "",
+      sizeInches: screen.sizeInches ?? String(parseInches(sizeLabel) ?? ""),
+    })),
+  };
+}
+
 export function loadDraft(): { draft: SpaceDraft; step: StepKey } | null {
   try {
     const raw = localStorage.getItem(DRAFT_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as { draft: SpaceDraft; step: StepKey };
     if (!parsed?.draft) return null;
-    return parsed;
+    return { ...parsed, draft: upgradeDraft(parsed.draft) };
   } catch {
     return null;
   }

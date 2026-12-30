@@ -24,6 +24,7 @@ import { CreateBookingModal, type SpaceInfo } from "@/components/CreateBookingMo
 import { ScreenDetail } from "@/components/booking/ScreenDetail";
 import { ScreenPairingCode } from "@/components/ScreenPairingCode";
 import { BuyScreensButton } from "@/components/BuyScreensButton";
+import { displayTypeLabel, venueLabel } from "@/lib/spaceTypes";
 import { BILLING_KEY, useBilling } from "@/lib/billing";
 import {
   SCREEN_ALLOWANCE_KEY, isVisibleScreen, limitMessage, screenStatus, screensLeft, useScreenAllowance,
@@ -42,7 +43,7 @@ type Space = {
   broadcaster_id: number;
   name: string;
   description: string | null;
-  space_type: string;
+  venue_type?: string | null;
   display_type: string | null;
   city: string | null;
   region: string | null;
@@ -526,7 +527,7 @@ const SpaceDetail = () => {
               </span>
             </div>
             <p className="mt-1 text-sm text-muted-foreground">
-              {[fmt(space.space_type), space.city, space.region, space.country].filter(Boolean).join(" · ")}
+              {[space.venue_type && venueLabel(space.venue_type), space.city, space.region, space.country].filter(Boolean).join(" · ")}
             </p>
           </div>
 
@@ -621,8 +622,8 @@ const SpaceDetail = () => {
         {/* Details */}
         <div className="rounded-xl border bg-card p-6 space-y-6">
           <div className="grid grid-cols-2 gap-x-8 gap-y-5 sm:grid-cols-3">
-            <Field label="Space type" value={fmt(space.space_type)} />
-            {space.display_type && <Field label="Display type" value={fmt(space.display_type)} />}
+            {space.venue_type && <Field label="Venue type" value={venueLabel(space.venue_type)} />}
+            {space.display_type && <Field label="Display type" value={displayTypeLabel(space.display_type)} />}
             {address && <Field label="Address" value={address} />}
             <Field label="CPM" value={`$${space.cpm}`} />
             {space.est_daily_impressions != null && (

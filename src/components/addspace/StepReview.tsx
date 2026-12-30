@@ -7,8 +7,9 @@ import { BROADCASTER_FREE_SHARE, BROADCASTER_PAID_SHARE } from "@/lib/plans";
 import { formatDate } from "@/lib/dates";
 import { PrimaryButton, SecondaryButton } from "./primitives";
 import { SlotGrid } from "./SlotGrid";
+import { displayTypeLabel, inchesLabel, venueLabel } from "@/lib/spaceTypes";
 import {
-  DISPLAY_TYPES, SPACE_TYPES, effectiveSlots, monthlyEarningsCeiling,
+  effectiveSlots, monthlyEarningsCeiling,
   type PhotoDraft, type ScreenDraft, type SpaceDraft, type StepKey,
 } from "./types";
 
@@ -21,9 +22,6 @@ const pin = L.divIcon({
 
 const money = (n: number) =>
   n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2 });
-
-const labelFor = (list: readonly { value: string; label: string }[], value: string) =>
-  list.find(i => i.value === value)?.label ?? value ?? "—";
 
 type Props = {
   draft: SpaceDraft;
@@ -49,7 +47,7 @@ export function StepReview({ draft, photos, isPaid, submitting, onEdit, onBack, 
         <ReadField label="Space name">{draft.name || "—"}</ReadField>
         {draft.description && <ReadField label="Description">{draft.description}</ReadField>}
         <div className="grid grid-cols-2 gap-6">
-          <ReadField label="Space type">{labelFor(SPACE_TYPES, draft.spaceType)}</ReadField>
+          <ReadField label="Venue type">{draft.venueType ? venueLabel(draft.venueType) : "—"}</ReadField>
           <ReadField label="Audience">{draft.audience || "—"}</ReadField>
         </div>
         {photos.length > 0 && (
@@ -217,13 +215,12 @@ function ScreenSummary({
   const [open, setOpen] = useState(defaultOpen);
   const slots = effectiveSlots(screen, screens);
   const name = screen.name.trim() || `Screen ${index + 1}`;
-  const orientation =
-    Number(screen.widthPx) && Number(screen.heightPx)
-      ? Number(screen.heightPx) > Number(screen.widthPx) ? "portrait" : "landscape"
-      : "";
+  // One set of display details per space, kept on its first screen.
+  const { displayType, widthPx, heightPx, sizeInches } = screens[0];
+  const orientation = Number(heightPx) > Number(widthPx) ? "portrait" : "landscape";
   const subtitle = [
-    labelFor(DISPLAY_TYPES, screen.displayType),
-    screen.widthPx && screen.heightPx ? `${screen.widthPx}×${screen.heightPx} ${orientation}`.trim() : null,
+    displayType ? displayTypeLabel(displayType) : null,
+    widthPx && heightPx ? `${widthPx}×${heightPx} ${orientation}` : null,
     `${slots.length} time slot${slots.length === 1 ? "" : "s"}`,
   ].filter(Boolean).join(" · ");
 
@@ -250,19 +247,12 @@ function ScreenSummary({
       {open && (
         <div className="flex flex-col gap-5 border-t border-[#e8e8e8] p-4">
           <div className="grid grid-cols-2 gap-6">
-            <ReadField label="Display type">{labelFor(DISPLAY_TYPES, screen.displayType)}</ReadField>
+            <ReadField label="Display type">{displayType ? displayTypeLabel(displayType) : "—"}</ReadField>
             <ReadField label="Size">
-              {screen.widthPx && screen.heightPx
-                ? `${screen.widthPx} × ${screen.heightPx} px${screen.sizeLabel ? `, ${screen.sizeLabel}` : ""}`
-                : screen.sizeLabel || "—"}
+              {[widthPx && heightPx ? `${widthPx} × ${heightPx} px` : null, inchesLabel(sizeInches)]
+                .filter(Boolean).join(", ") || "—"}
             </ReadField>
           </div>
-          <ReadField label="Supporting ad formats">
-            {screen.formats.length ? screen.formats.join(", ") : "—"}
-          </ReadField>
-          {screen.orientation && (
-            <ReadField label="Screen orientation">{screen.orientation}</ReadField>
-          )}
 
           <div className="flex flex-col gap-2">
             <p className="text-xs text-[#9c9c9c]">Time slots</p>

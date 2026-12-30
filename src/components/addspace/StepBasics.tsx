@@ -4,7 +4,8 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { toast } from "sonner";
 import { Field, StepNav, TextArea, TextInput, fieldCn, fieldErrCn } from "./primitives";
-import { SPACE_TYPES, newId, type PhotoDraft, type SpaceDraft } from "./types";
+import { VENUE_TYPES, venueLabel } from "@/lib/spaceTypes";
+import { type PhotoDraft, type SpaceDraft } from "./types";
 
 const MAX_PHOTOS = 10;
 const MAX_BYTES = 5 * 1024 * 1024;
@@ -91,14 +92,14 @@ export function StepBasics({
       </Field>
 
       <div className="flex w-full items-start gap-8">
-        <Field label="Space type" required error={errors.spaceType}>
-          <Select value={draft.spaceType} onValueChange={v => onChange({ spaceType: v })}>
-            <SelectTrigger className={`${errors.spaceType ? fieldErrCn : fieldCn} justify-between`}>
-              <SelectValue placeholder="Select type" />
+        <Field label="Venue type" required error={errors.venueType} hint="What kind of place the screens are in">
+          <Select value={draft.venueType} onValueChange={v => onChange({ venueType: v })}>
+            <SelectTrigger className={`${errors.venueType ? fieldErrCn : fieldCn} justify-between`}>
+              <SelectValue placeholder="Select venue type" />
             </SelectTrigger>
             <SelectContent>
-              {SPACE_TYPES.map(t => (
-                <SelectItem key={t.value} value={t.value}>{t.label}</SelectItem>
+              {VENUE_TYPES.map(t => (
+                <SelectItem key={t} value={t}>{venueLabel(t)}</SelectItem>
               ))}
             </SelectContent>
           </Select>

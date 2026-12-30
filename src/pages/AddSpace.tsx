@@ -3,12 +3,12 @@ import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ChevronRight } from "lucide-react";
 import { toast } from "sonner";
-import { api } from "@/lib/api";
+import { ApiError, api } from "@/lib/api";
+import { specErrors } from "@/lib/spaceTypes";
 import { useAuth } from "@/context/AuthContext";
 import { useBilling } from "@/lib/billing";
 import { SCREEN_ALLOWANCE_KEY, screensLeft, useScreenAllowance } from "@/lib/screenAllowance";
 import { AppLayout } from "@/components/AppLayout";
-import { loadWizardData } from "@/pages/Onboarding";
 import { SecondaryButton, Steps } from "@/components/addspace/primitives";
 import { StepBasics } from "@/components/addspace/StepBasics";
 import { StepLocation } from "@/components/addspace/StepLocation";
@@ -16,12 +16,56 @@ import { StepScreens } from "@/components/addspace/StepScreens";
 import { StepSchedule } from "@/components/addspace/StepSchedule";
 import { StepReview } from "@/components/addspace/StepReview";
 import {
-  STEPS, clearDraft, emptyDraft, loadDraft, newId, saveDraft, screenNameError, slotErrors, toCreateSpacePayload,
-  toScreenRequests,
+  STEPS, clearDraft, emptyDraft, fieldValue, loadDraft, newId, refusalTarget, remainingErrors, saveDraft, screenNameError,
+  slotErrors, toCreateSpacePayload, toScreenRequests,
   type PhotoDraft, type ScreenDraft, type SpaceDraft, type StepKey,
 } from "@/components/addspace/types";
 
 const MAX_DESCRIPTION_WORDS = 100;
+
+/** What's missing or wrong on one step of the draft, by field. */
+function errorsIn(which: StepKey, draft: SpaceDraft): Record<string, string> {
+  const e: Record<string, string> = {};
+
+  if (which === "basics") {
+    if (!draft.name.trim()) e.name = "Space name is required";
+    if (!draft.venueType) e.venueType = "Pick a venue type";
+    const words = draft.description.trim() ? draft.description.trim().split(/\s+/).length : 0;
+    if (words > MAX_DESCRIPTION_WORDS) {
+      e.description = `Description is ${words} words — the limit is ${MAX_DESCRIPTION_WORDS}`;
+    }
+  }
+
+  if (which === "location") {
+    if (!draft.addressLine1.trim()) e.addressLine1 = "Address line 1 is required";
+    if (!draft.city.trim()) e.city = "City is required";
+    if (!draft.country.trim()) e.country = "Country is required";
+  }
+
+  if (which === "screens") {
+    draft.screens.forEach((screen, i) => {
+      // Earlier screens' names only, so the second of two duplicates is the one flagged.
+      const taken = draft.screens.slice(0, i).map(s => s.name);
+      const nameError = screenNameError(screen.name, taken);
+      if (nameError) e[`screen.${screen.id}.name`] = nameError;
+      // Later screens share the first one's display details.
+      if (i > 0) return;
+      for (const [field, message] of Object.entries(specErrors(screen))) e[`screen.${screen.id}.${field}`] = message;
+    });
+  }
+
+  if (which === "schedule") {
+    draft.screens.forEach(screen => {
+      if (screen.sameScheduleAs) return;
+      Object.assign(e, slotErrors(screen.slots));
+      if (!screen.slots.some(s => s.days.length > 0)) {
+        e[`screen.${screen.id}.slots`] = "Pick at least one day";
+      }
+    });
+  }
+
+  return e;
+}
 
 const AddSpace = () => {
   const navigate = useNavigate();
@@ -61,6 +105,16 @@ const AddSpace = () => {
   useEffect(() => {
     saveDraft(draft, step);
   }, [draft, step]);
+
+  // A message goes away once its field is put right, without waiting for Next.
+  const checkedDraft = useRef(draft);
+  useEffect(() => {
+    const before = checkedDraft.current;
+    checkedDraft.current = draft;
+    if (before === draft) return;
+    const now = Object.assign({}, ...STEPS.map(s => errorsIn(s.key, draft)));
+    setErrors(shown => remainingErrors(shown, now, key => fieldValue(before, key) === fieldValue(draft, key)));
+  }, [draft]);
 
   // Revoke every preview URL still alive when leaving the flow, published or not.
   useEffect(() => {
@@ -114,49 +168,20 @@ const AddSpace = () => {
 
   /* ---------- validation ---------- */
 
-  const validate = (which: StepKey): boolean => {
-    const e: Record<string, string> = {};
-
-    if (which === "basics") {
-      if (!draft.name.trim()) e.name = "Space name is required";
-      if (!draft.spaceType) e.spaceType = "Pick a space type";
-      const words = draft.description.trim() ? draft.description.trim().split(/\s+/).length : 0;
-      if (words > MAX_DESCRIPTION_WORDS) {
-        e.description = `Description is ${words} words — the limit is ${MAX_DESCRIPTION_WORDS}`;
-      }
-    }
-
-    if (which === "location") {
-      if (!draft.addressLine1.trim()) e.addressLine1 = "Address line 1 is required";
-      if (!draft.city.trim()) e.city = "City is required";
-      if (!draft.country.trim()) e.country = "Country is required";
-    }
-
-    if (which === "screens") {
-      draft.screens.forEach((screen, i) => {
-        // Earlier screens' names only, so the second of two duplicates is the one flagged.
-        const taken = draft.screens.slice(0, i).map(s => s.name);
-        const nameError = screenNameError(screen.name, taken);
-        if (nameError) e[`screen.${screen.id}.name`] = nameError;
-        if (!screen.displayType) e[`screen.${screen.id}.displayType`] = "Pick a display type";
-      });
-    }
-
-    if (which === "schedule") {
-      draft.screens.forEach(screen => {
-        if (screen.sameScheduleAs) return;
-        Object.assign(e, slotErrors(screen.slots));
-        if (!screen.slots.some(s => s.days.length > 0)) {
-          e[`screen.${screen.id}.slots`] = "Pick at least one day";
-        }
-      });
-    }
-
+  const showErrors = (which: StepKey, e: Record<string, string>) => {
+    if (which !== step) goTo(which);
     setErrors(e);
+    toast.error(Object.values(e)[0]);
+  };
+
+  /** Whether the step is complete; if not, shows it with what's missing. */
+  const validate = (which: StepKey): boolean => {
+    const e = errorsIn(which, draft);
     if (Object.keys(e).length) {
-      toast.error(Object.values(e)[0]);
+      showErrors(which, e);
       return false;
     }
+    setErrors({});
     return true;
   };
 
@@ -181,19 +206,12 @@ const AddSpace = () => {
 
   const publish = async () => {
     for (const s of STEPS.filter(s => s.key !== "review")) {
-      if (!validate(s.key)) {
-        goTo(s.key);
-        return;
-      }
+      if (!validate(s.key)) return;
     }
 
     setSubmitting(true);
     try {
-      const wizard = loadWizardData();
-      const created = await api.post<{ id: number }>(
-        "/api/spaces",
-        toCreateSpacePayload(draft, wizard.venueType || undefined),
-      );
+      const created = await api.post<{ id: number }>("/api/spaces", toCreateSpacePayload(draft));
 
       // Screens and slots need the space id too. A space with no screens is valid (the
       // broadcaster can add them on the space page), so failures are reported, not fatal.
@@ -274,7 +292,9 @@ const AddSpace = () => {
       } : undefined);
       navigate(`/spaces/${created.id}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Something went wrong");
+      const target = err instanceof ApiError && err.status === 400 ? refusalTarget(err.message, draft) : null;
+      if (target) showErrors(target.step, target.errors);
+      else toast.error(err instanceof Error ? err.message : "Something went wrong");
     } finally {
       setSubmitting(false);
     }

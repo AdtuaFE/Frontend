@@ -5,10 +5,10 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
-import { fmt } from "@/lib/utils";
 import { fmtPrice } from "@/components/browse/browseData";
 import { useAuth } from "@/context/AuthContext";
 import { loadWizardData } from "@/pages/Onboarding";
+import { venueLabel } from "@/lib/spaceTypes";
 import { AppLayout } from "@/components/AppLayout";
 import { BusinessProfileModal } from "@/components/BusinessProfileModal";
 import { CreateBookingModal, type SpaceInfo } from "@/components/CreateBookingModal";
@@ -31,7 +31,7 @@ type MySpace = {
   id: number;
   name: string;
   description: string | null;
-  space_type: string;
+  venue_type?: string | null;
   city: string | null;
   region: string | null;
   country: string | null;
@@ -46,7 +46,7 @@ type BrowseSpace = {
   id: number;
   name: string;
   description: string | null;
-  space_type: string;
+  venue_type?: string | null;
   city: string | null;
   region: string | null;
   country: string | null;
@@ -118,7 +118,7 @@ function SpaceDetailPanel({ space, isOwn, isAdvertiser, onClose, onBook }: {
       <div className="px-4 py-3.5 border-b flex items-start justify-between shrink-0">
         <div className="min-w-0">
           <h3 className="font-semibold text-sm leading-snug truncate">{space.name}</h3>
-          <p className="text-xs text-muted-foreground mt-0.5">{fmt(space.space_type)}</p>
+          {space.venue_type && <p className="text-xs text-muted-foreground mt-0.5">{venueLabel(space.venue_type)}</p>}
         </div>
         <button onClick={onClose} className="ml-2 shrink-0 p-1 rounded hover:bg-accent transition-colors">
           <X className="h-4 w-4 text-muted-foreground" />
@@ -349,7 +349,7 @@ function ListView({
                       </span>
                     </div>
                     <p className="mt-1 text-xs text-muted-foreground">
-                      {fmt(s.space_type)}{s.city ? ` · ${[s.city, s.region].filter(Boolean).join(', ')}` : ''}
+                      {[s.venue_type && venueLabel(s.venue_type), [s.city, s.region].filter(Boolean).join(', ')].filter(Boolean).join(' · ')}
                     </p>
                     {s.cpm != null && (
                       <p className="mt-3 text-sm text-muted-foreground">

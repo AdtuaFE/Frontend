@@ -4,10 +4,13 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clock, Pencil, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { cn } from "@/lib/utils";
-import { spotsFor } from "@/lib/creative";
+import { campaignAssetLabel, spotsFor } from "@/lib/creative";
+import { ceilCents, floorCents, roundCents } from "@/lib/money";
 import { AppLayout } from "@/components/AppLayout";
 import { campaignMoney, type Booking, type Campaign } from "@/components/campaigns/campaignData";
+import { AVAILABILITY_KEY } from "@/components/booking/availability";
 import { CreativePicker, type Creative } from "@/components/booking/CreativePicker";
 import { useWalletAvailable } from "@/components/booking/useWalletAvailable";
 import {
@@ -27,13 +30,17 @@ const fmtLen = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)
 
 /** A preview of the picked ad, with its length on top. */
 function AdThumb({ creative }: { creative: Creative }) {
-  const url = useMemo(() => URL.createObjectURL(creative.file), [creative.file]);
-  useEffect(() => () => URL.revokeObjectURL(url), [url]);
+  const uploadUrl = useMemo(
+    () => (creative.kind === "upload" ? URL.createObjectURL(creative.file) : null),
+    [creative],
+  );
+  useEffect(() => () => { if (uploadUrl) URL.revokeObjectURL(uploadUrl); }, [uploadUrl]);
+  const url = creative.kind === "upload" ? uploadUrl : creative.asset.signed_url;
   return (
     <div className="relative aspect-video w-40 shrink-0 overflow-hidden rounded-lg bg-[#1a1d25]">
-      {creative.video
+      {url && (creative.video
         ? <video src={url} muted playsInline className="h-full w-full object-cover" />
-        : <img src={url} alt="" className="h-full w-full object-cover" />}
+        : <img src={url} alt="" className="h-full w-full object-cover" />)}
       <span className="absolute bottom-2 right-2 grid h-5 place-items-center rounded bg-[rgba(26,29,37,0.72)] px-1.5 text-xs font-medium text-white">
         {fmtLen(creative.seconds)}
       </span>
@@ -84,8 +91,8 @@ const ReviewRequest = () => {
   const total = quote.total;
   const allDays = daysIn(draft.start, draft.end, [1, 2, 3, 4, 5, 6, 7]);
   const left = campaign ? campaignMoney(Number(campaign.total_budget) || 0, bookings.filter(b => b.campaign_id === campaign.id)).left : null;
-  const short = total != null && wallet != null && total > wallet ? Math.ceil((total - wallet) * 100) / 100 : null;
-  const overBudget = total != null && left != null && total > left;
+  const short = total != null && wallet != null && total > wallet ? ceilCents(total - wallet) : null;
+  const overBudget = total != null && left != null && roundCents(total) > left;
   const pickedLabels = draft.picks.map(p => groups.find(g => g.key === p.key)?.label).filter(Boolean) as string[];
   const otherError = (sendError ?? quote.error) && !issues.length ? (sendError ?? quote.error) : null;
 
@@ -116,20 +123,35 @@ const ReviewRequest = () => {
     setSending(true);
     setSendError(null);
     try {
-      const form = new FormData();
-      form.append("campaign_id", String(draft.campaignId));
-      form.append("space_id", String(spaceId));
-      form.append("start_date", draft.start);
-      form.append("end_date", draft.end);
-      form.append("slots", JSON.stringify(body.slots));
-      form.append("asset", creative.file);
-      if (creative.video) form.append("asset_duration_seconds", String(creative.seconds));
-      const booking = await api.postMultipart<Created>("/api/bookings", form);
+      let booking: Created;
+      if (creative.kind === "pool") {
+        booking = await api.post<Created>("/api/bookings", {
+          campaign_id: draft.campaignId,
+          space_id: spaceId,
+          start_date: draft.start,
+          end_date: draft.end,
+          slots: body.slots,
+          campaign_asset_id: creative.asset.id,
+        });
+      } else {
+        const form = new FormData();
+        form.append("campaign_id", String(draft.campaignId));
+        form.append("space_id", String(spaceId));
+        form.append("start_date", draft.start);
+        form.append("end_date", draft.end);
+        form.append("slots", JSON.stringify(body.slots));
+        form.append("asset", creative.file);
+        if (creative.video) form.append("asset_duration_seconds", String(creative.seconds));
+        booking = await api.postMultipart<Created>("/api/bookings", form);
+      }
       const finalTotal = Number(booking.total_price) || total;
       clearDraft(spaceId);
       setSent({ booking, total: finalTotal, walletAfter: wallet != null ? wallet - finalTotal : null });
+      refreshActionItems(queryClient);
       void queryClient.invalidateQueries({ queryKey: ["bookings"] });
+      void queryClient.invalidateQueries({ queryKey: [AVAILABILITY_KEY, spaceId] });
       void queryClient.invalidateQueries({ queryKey: ["wallet"] });
+      void queryClient.invalidateQueries({ queryKey: ["campaign-assets", draft.campaignId] });
       if (booking.price_adjusted) {
         toast.info(`The price changed to ${fmtPrice(finalTotal)} because your video measured ${booking.measured_duration_seconds} seconds.`, { duration: 10_000 });
       }
@@ -175,7 +197,7 @@ const ReviewRequest = () => {
               <div className="border-t border-[#e3e5ea] bg-[#f8faff] px-6 py-4">
                 <KeyValues rows={[
                   ["On hold from your wallet", fmtPrice(sent.total)],
-                  ...(sent.walletAfter != null ? [["Available balance", fmtPrice(Math.max(0, sent.walletAfter))] as [string, string]] : []),
+                  ...(sent.walletAfter != null ? [["Available balance", fmtPrice(floorCents(Math.max(0, sent.walletAfter)))] as [string, string]] : []),
                 ]} />
               </div>
             </section>
@@ -213,7 +235,9 @@ const ReviewRequest = () => {
                     <div className="flex flex-col gap-1">
                       <span className="text-xs leading-4 text-[#656972]">Ad</span>
                       <b className="flex items-center gap-2 text-sm font-medium leading-5">
-                        <span className="max-w-[220px] truncate">{creative.file.name}</span>
+                        <span className="max-w-[220px] truncate">
+                          {creative.kind === "upload" ? creative.file.name : campaignAssetLabel(creative.asset)}
+                        </span>
                         <button type="button" aria-label="Remove ad" onClick={() => setCreative(null)} className="grid h-6 w-6 place-items-center rounded-full text-[#656972] hover:bg-[#f1f2f7] hover:text-[#1a1d25]">
                           <X className="h-4 w-4" />
                         </button>
@@ -228,7 +252,7 @@ const ReviewRequest = () => {
               ) : (
                 <div className="flex flex-col gap-2">
                   <span className="text-sm font-medium leading-5">Ad for this request</span>
-                  <CreativePicker id="rq-ad" value={creative} onChange={setCreative} />
+                  <CreativePicker id="rq-ad" campaignId={draft.campaignId} value={creative} onChange={setCreative} />
                   <span className="text-xs leading-4 text-[#656972]">Dates: {fmtSpan(draft.start, draft.end)}</span>
                 </div>
               )}
@@ -290,8 +314,8 @@ const ReviewRequest = () => {
             <div className="flex flex-col gap-2">
               <h3 className="m-0 text-sm font-medium leading-5">Wallet</h3>
               <KeyValues rows={[
-                ["Available balance", wallet == null ? "…" : fmtPrice(wallet)],
-                ...(short == null && wallet != null && total != null ? [["After this request", fmtPrice(wallet - total)] as [string, string]] : []),
+                ["Available balance", wallet == null ? "…" : fmtPrice(floorCents(wallet))],
+                ...(short == null && wallet != null && total != null ? [["After this request", fmtPrice(floorCents(wallet - total))] as [string, string]] : []),
               ]} />
             </div>
             {left != null && (
@@ -299,7 +323,7 @@ const ReviewRequest = () => {
                 <h3 className="m-0 text-sm font-medium leading-5">Campaign budget</h3>
                 <KeyValues rows={[
                   ["Left to spend", fmtPrice(left)],
-                  ...(total != null ? [["After this request", fmtPrice(left - total), overBudget ? "text-[#aa0f16]" : undefined] as [string, string, string?]] : []),
+                  ...(total != null ? [["After this request", fmtPrice(left - roundCents(total)), overBudget ? "text-[#aa0f16]" : undefined] as [string, string, string?]] : []),
                 ]} />
               </div>
             )}
@@ -318,7 +342,7 @@ const ReviewRequest = () => {
               </Callout>
             )}
             {overBudget && left != null && total != null && (
-              <Callout tone="warn" title={`${fmtPrice(total - left)} over Left to spend`}
+              <Callout tone="warn" title={`${fmtPrice(roundCents(total) - left)} over Left to spend`}
                 actions={<Link to={`/campaigns/${draft.campaignId}/edit`} className="inline-flex h-8 items-center rounded-lg border border-[#d2d4d9] bg-white px-3 text-xs font-medium hover:bg-[#f8faff]">Edit budget</Link>}>
                 <p>The budget is a planning guide, so you can still send this request. Your wallet is the real limit.</p>
               </Callout>

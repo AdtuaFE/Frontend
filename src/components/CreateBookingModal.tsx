@@ -7,9 +7,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { useQuery, useQueries, useQueryClient } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { spotsFor } from "@/lib/creative";
 import { useDebounced } from "@/hooks/use-debounced";
 import { fmtMoney } from "@/components/campaigns/campaignData";
+import { fmtPrice } from "@/components/browse/browseData";
+import { floorCents } from "@/lib/money";
 import { CreativePicker, type Creative } from "@/components/booking/CreativePicker";
 import { WalletShortfall } from "@/components/booking/WalletShortfall";
 import { useWalletAvailable } from "@/components/booking/useWalletAvailable";
@@ -205,18 +208,33 @@ export function CreateBookingModal({ open, onOpenChange, space, defaultCampaignI
     setIsSubmitting(true);
     setWalletShort(false);
     try {
-      const form = new FormData();
-      form.append("campaign_id", campaignId);
-      form.append("space_id", String(space!.id));
-      form.append("start_date", startDate);
-      form.append("end_date", endDate);
-      form.append("slots", JSON.stringify(selectedSlotEntries.map(([id, pb]) => ({ slot_id: Number(id), play_count: Number(pb) }))));
-      form.append("asset", creative!.file);
-      if (creative!.video) form.append("asset_duration_seconds", String(creative!.seconds));
-      const booking = await api.postMultipart<CreatedBooking>("/api/bookings", form);
+      const slotPayload = selectedSlotEntries.map(([id, pb]) => ({ slot_id: Number(id), play_count: Number(pb) }));
+      let booking: CreatedBooking;
+      if (creative!.kind === "pool") {
+        booking = await api.post<CreatedBooking>("/api/bookings", {
+          campaign_id: Number(campaignId),
+          space_id: space!.id,
+          start_date: startDate,
+          end_date: endDate,
+          campaign_asset_id: creative!.asset.id,
+          slots: slotPayload,
+        });
+      } else {
+        const form = new FormData();
+        form.append("campaign_id", campaignId);
+        form.append("space_id", String(space!.id));
+        form.append("start_date", startDate);
+        form.append("end_date", endDate);
+        form.append("slots", JSON.stringify(slotPayload));
+        form.append("asset", creative!.file);
+        if (creative!.video) form.append("asset_duration_seconds", String(creative!.seconds));
+        booking = await api.postMultipart<CreatedBooking>("/api/bookings", form);
+      }
+      refreshActionItems(queryClient);
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: ["bookings"] }),
         queryClient.invalidateQueries({ queryKey: ["wallet"] }),
+        queryClient.invalidateQueries({ queryKey: ["campaign-assets", Number(campaignId)] }),
       ]);
       onOpenChange(false);
       // The server measures the video itself and reprices if it differs from what the browser read.
@@ -226,10 +244,17 @@ export function CreateBookingModal({ open, onOpenChange, space, defaultCampaignI
         duration: 10_000,
       } : undefined);
     } catch (err) {
-      if (err instanceof Error && /insufficient wallet balance/i.test(err.message)) {
+      const message = err instanceof Error ? err.message : "Something went wrong";
+      if (/insufficient wallet balance/i.test(message)) {
         setWalletShort(true);
         void queryClient.invalidateQueries({ queryKey: ["wallet"] });
-      } else toast.error(err instanceof Error ? err.message : "Something went wrong");
+      } else {
+        if (creative?.kind === "pool" && /asset not found/i.test(message)) {
+          setCreative(null);
+          void queryClient.invalidateQueries({ queryKey: ["campaign-assets", Number(campaignId)] });
+        }
+        toast.error(message);
+      }
     } finally {
       setIsSubmitting(false);
     }
@@ -257,7 +282,13 @@ export function CreateBookingModal({ open, onOpenChange, space, defaultCampaignI
           {/* Campaign */}
           <div className="space-y-1.5">
             <Label>Campaign <span className="text-red-500">*</span></Label>
-            <Select value={campaignId} onValueChange={v => { setCampaignId(v); clearError("campaignId"); }}>
+            <Select value={campaignId} onValueChange={v => {
+              setCampaignId(v);
+              clearError("campaignId");
+              if (creative?.kind === "pool" && creative.asset.campaign_id !== Number(v)) {
+                setCreative(null);
+              }
+            }}>
               <SelectTrigger className={`h-10 rounded-lg text-sm ${errors.campaignId ? "border-red-400" : "border-[#d7dce3]"}`}>
                 <SelectValue placeholder="Select a campaign" />
               </SelectTrigger>
@@ -277,7 +308,8 @@ export function CreateBookingModal({ open, onOpenChange, space, defaultCampaignI
           {/* Ad */}
           <div className="space-y-1.5">
             <Label htmlFor="bk-ad">Your ad <span className="text-red-500">*</span></Label>
-            <CreativePicker id="bk-ad" value={creative} error={errors.creative}
+            <CreativePicker id="bk-ad" campaignId={campaignId ? Number(campaignId) : undefined}
+              value={creative} error={errors.creative}
               onChange={c => { setCreative(c); clearError("creative"); }} />
           </div>
 
@@ -328,7 +360,7 @@ export function CreateBookingModal({ open, onOpenChange, space, defaultCampaignI
                                       <div className="mt-0.5 flex flex-wrap gap-x-3 text-xs text-muted-foreground">
                                         <span>{slot.est_impressions_per_playback} imp/play</span>
                                         <span>{slot.daily_capacity_playbacks.toLocaleString()} spots/day</span>
-                                        <span>${slot.total_price.toLocaleString()}/day</span>
+                                        <span>{fmtPrice(slot.total_price)}/day</span>
                                       </div>
                                       {isChecked && (
                                         <div className="mt-2 flex items-center gap-2">
@@ -394,7 +426,7 @@ export function CreateBookingModal({ open, onOpenChange, space, defaultCampaignI
               {price != null && (
                 <span className="ml-2 text-xs opacity-75">
                   {creative ? "" : "for a 15-second ad · "}
-                  {walletAvailable != null && `wallet has ${fmtMoney(walletAvailable)}`}
+                  {walletAvailable != null && `wallet has ${fmtMoney(floorCents(walletAvailable))}`}
                 </span>
               )}
             </div>

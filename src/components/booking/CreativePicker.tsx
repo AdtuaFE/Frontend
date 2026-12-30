@@ -175,6 +175,7 @@ export function CreativePicker({ id, campaignId, value, onChange, error }: {
             {reading ? "Reading your video…" : poolAssets.length > 0 ? "Or upload a new ad" : "Choose your ad"}
           </span>
           <span className="text-xs text-muted-foreground">JPEG, PNG, WebP, GIF, MP4 or MOV · up to 100 MB</span>
+          <span className="text-xs text-muted-foreground">Ads play without sound. Use captions.</span>
         </button>
       )}
       {shownError

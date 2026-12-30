@@ -201,8 +201,9 @@ const AddSpace = () => {
       // each screen's slots start as soon as it exists, without waiting on earlier screens.
       let screensFailed = 0;
       let screensCreated = 0;
-      // Show the backend's reason for the first failed screen rather than a bare count.
+      // Show the backend's reason for the first failed screen/slot rather than a bare count.
       let screenError: string | null = null;
+      let slotError: string | null = null;
       const slotJobs: Promise<boolean>[] = [];
       for (const screen of toScreenRequests(draft)) {
         try {
@@ -213,7 +214,11 @@ const AddSpace = () => {
           screensCreated += 1;
           for (const slot of screen.slots) {
             slotJobs.push(
-              api.post(`/api/spaces/${created.id}/screens/${createdScreen.id}/slots`, slot).then(() => true, () => false),
+              api.post(`/api/spaces/${created.id}/screens/${createdScreen.id}/slots/batch`, slot)
+                .then(() => true, (err) => {
+                  slotError ??= err instanceof Error ? err.message : null;
+                  return false;
+                }),
             );
           }
         } catch (err) {
@@ -228,7 +233,7 @@ const AddSpace = () => {
           slotsFailed && `${slotsFailed} time slot(s)`,
         ].filter(Boolean).join(" and ");
         toast.error(`Space published, but ${parts} failed to save.`, {
-          description: screenError ?? "Add them from the space page.",
+          description: screenError ?? slotError ?? "Add them from the space page.",
           duration: 10_000,
         });
       }

@@ -1,0 +1,38 @@
+name: Test Suite
+
+on:
+  pull_request:
+    branches: [main, staging, release]
+  push:
+    branches: [staging, release]
+
+permissions:
+  contents: read
+
+jobs:
+  # Branch rules refer to this job by its name, "test". Renaming it blocks every merge
+  # until the rules are updated too.
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      # Same exact version as the backend's workflow and local dev, so npm reads
+      # package-lock.json the same way everywhere. Bump them together.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26.10.0'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npx tsc -p tsconfig.app.json --noEmit
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build
+        run: npm run build

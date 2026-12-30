@@ -44,7 +44,7 @@ const TAIL_ITEMS: NavItem[] = [
 function UserAvatar({ initials }: { initials: string }) {
   return (
     <Avatar className="h-[34px] w-[34px]">
-      <AvatarFallback className="bg-[rgba(58,71,194,0.1)] text-[13.6px] font-medium text-[#3a47c2]">
+      <AvatarFallback className="bg-[rgba(58,71,194,0.1)] text-sm font-medium text-[#3a47c2]">
         {initials}
       </AvatarFallback>
     </Avatar>
@@ -106,11 +106,11 @@ export function AppLayout({
         onClick={() => item.to && navigate(item.to)}
         disabled={!item.to}
         title={collapsed ? item.label : undefined}
-        className={`relative w-full flex items-center gap-2.5 py-2 rounded-lg text-sm transition-colors ${
+        className={`relative w-full flex items-center gap-2.5 min-h-11 py-3 rounded-lg text-sm font-medium leading-5 transition-colors ${
           collapsed ? "justify-center px-0" : indent ? "pl-9 pr-3" : "px-3"
         } ${
           active
-            ? "bg-[rgba(58,71,194,0.1)] text-[#3a47c2] font-semibold"
+            ? "bg-[rgba(58,71,194,0.1)] text-[#3a47c2]"
             : "text-[#767676] hover:bg-[#f9f9f9] hover:text-[#4a5565] disabled:opacity-40 disabled:hover:bg-transparent disabled:cursor-default"
         }`}>
         <Icon className="h-[18px] w-[18px] shrink-0" />
@@ -208,7 +208,7 @@ export function AppLayout({
                   <UserAvatar initials={initials} />
                   {!collapsed && (
                     <div className="min-w-0">
-                      <p className="text-[13px] font-semibold text-[#4a5565] leading-5 truncate">{fullName}</p>
+                      <p className="text-sm font-medium text-[#4a5565] leading-5 truncate">{fullName}</p>
                       <p className="text-[10px] text-[#9c9c9c] truncate">{hasAnyPaid ? "Premium" : "Free Plan"}</p>
                     </div>
                   )}

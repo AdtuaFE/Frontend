@@ -29,6 +29,9 @@ export async function loginAs(
   email: string,
   password: string
 ): Promise<void> {
+  // Leave the app first: a request still in flight would get a 401 once the cookie is gone and
+  // send the page to /signin in the middle of the navigation below.
+  await page.goto("about:blank");
   // Drop the previous role's cookie before switching users.
   await page.context().clearCookies();
 

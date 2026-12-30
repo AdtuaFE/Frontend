@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
+import { venueLabel } from "@/lib/spaceTypes";
 import { api } from "@/lib/api";
 import { fmtPrice } from "@/components/browse/browseData";
 import { toast } from "sonner";
@@ -35,7 +36,7 @@ const dayName = (d: number) => DAY_NAMES[d] ?? `Day ${d}`;
 type MySpace = {
   id: number;
   name: string;
-  space_type: string;
+  venue_type?: string | null;
   city: string | null;
   region: string | null;
   cpm: number | null;
@@ -234,10 +235,12 @@ export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudge
                             className="text-sm font-medium cursor-pointer block truncate">
                             {s.name}
                           </label>
-                          <p className="text-xs text-muted-foreground capitalize">
-                            {s.space_type.replace(/_/g, " ")}
-                            {s.city ? ` · ${[s.city, s.region].filter(Boolean).join(', ')}` : ""}
-                            {s.cpm != null ? ` · $${s.cpm} CPM` : ""}
+                          <p className="text-xs text-muted-foreground">
+                            {[
+                              s.venue_type && venueLabel(s.venue_type),
+                              [s.city, s.region].filter(Boolean).join(", "),
+                              s.cpm != null && `$${s.cpm} CPM`,
+                            ].filter(Boolean).join(" · ")}
                           </p>
                         </div>
                       </div>

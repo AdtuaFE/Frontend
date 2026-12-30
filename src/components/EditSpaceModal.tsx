@@ -12,12 +12,15 @@ import { toast } from "sonner";
 import { LocationAutocomplete, type LocationResult } from "@/components/LocationAutocomplete";
 import { BILLING_KEY } from "@/lib/billing";
 import { SCREEN_ALLOWANCE_KEY } from "@/lib/screenAllowance";
+import {
+  DISPLAY_TYPES, VENUE_TYPES, inchesLabel, parseInches, specErrors, venueLabel, type SpecErrors,
+} from "@/lib/spaceTypes";
 
 export type SpaceFields = {
   id: number;
   name: string;
   description: string | null;
-  space_type: string;
+  venue_type?: string | null;
   display_type: string | null;
   city: string | null;
   region: string | null;
@@ -43,7 +46,7 @@ type Props = {
 type FormState = {
   name: string;
   description: string;
-  spaceType: string;
+  venueType: string;
   displayType: string;
   addressLine1: string;
   addressLine2: string;
@@ -53,32 +56,12 @@ type FormState = {
   postalCode: string;
   widthPx: string;
   heightPx: string;
-  sizeLabel: string;
+  sizeInches: string;
   cpm: string;
   estDailyImpressions: string;
   interests: string;
   isActive: boolean;
 };
-
-const SPACE_TYPES = [
-  { value: "billboard",       label: "Billboard" },
-  { value: "digital_screen",  label: "Digital screen" },
-  { value: "window_display",  label: "Window display" },
-  { value: "poster",          label: "Poster" },
-  { value: "transit_shelter", label: "Transit shelter" },
-  { value: "vehicle_wrap",    label: "Vehicle wrap" },
-  { value: "projection",      label: "Projection" },
-  { value: "other",           label: "Other" },
-];
-
-const DISPLAY_TYPES = [
-  { value: "static",      label: "Static" },
-  { value: "digital_led", label: "Digital LED" },
-  { value: "backlit",     label: "Backlit" },
-  { value: "neon",        label: "Neon" },
-  { value: "projection",  label: "Projection" },
-  { value: "other",       label: "Other" },
-];
 
 const inputCn = "h-10 rounded-lg border-[#d7dce3] bg-white text-sm shadow-none focus-visible:ring-[#3a47c2]";
 const inputErrCn = "h-10 rounded-lg border-red-400 bg-white text-sm shadow-none focus-visible:ring-red-400";
@@ -87,7 +70,7 @@ function toFormState(s: SpaceFields): FormState {
   return {
     name: s.name,
     description: s.description ?? "",
-    spaceType: s.space_type,
+    venueType: s.venue_type ?? "",
     displayType: s.display_type ?? "",
     addressLine1: s.address_line1 ?? "",
     addressLine2: s.address_line2 ?? "",
@@ -97,7 +80,7 @@ function toFormState(s: SpaceFields): FormState {
     postalCode: s.postal_code ?? "",
     widthPx: s.width_px != null ? String(s.width_px) : "",
     heightPx: s.height_px != null ? String(s.height_px) : "",
-    sizeLabel: s.size_label ?? "",
+    sizeInches: String(parseInches(s.size_label) ?? ""),
     cpm: String(s.cpm),
     estDailyImpressions: s.est_daily_impressions != null ? String(s.est_daily_impressions) : "",
     interests: (s.interests ?? []).join(", "),
@@ -110,6 +93,8 @@ export function EditSpaceModal({ open, onOpenChange, space }: Props) {
   const [form, setForm] = useState<FormState>(() => toFormState(space));
   const [nameError, setNameError] = useState("");
   const [cpmError, setCpmError] = useState("");
+  const [venueError, setVenueError] = useState("");
+  const [specError, setSpecError] = useState<SpecErrors>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [locationSearch, setLocationSearch] = useState("");
 
@@ -151,7 +136,15 @@ export function EditSpaceModal({ open, onOpenChange, space }: Props) {
     else setNameError("");
     if (!form.cpm || isNaN(Number(form.cpm))) { setCpmError("CPM is required"); valid = false; }
     else setCpmError("");
-    if (!valid) return;
+    if (!form.venueType) { setVenueError("Pick a venue type"); valid = false; }
+    else setVenueError("");
+    const specs = specErrors(form);
+    setSpecError(specs);
+    if (Object.keys(specs).length) valid = false;
+    if (!valid) {
+      toast.error("Check the highlighted fields");
+      return;
+    }
 
     setIsSubmitting(true);
     try {
@@ -159,8 +152,8 @@ export function EditSpaceModal({ open, onOpenChange, space }: Props) {
       await api.patch(`/api/spaces/${space.id}`, {
         name: form.name,
         description: form.description || undefined,
-        space_type: form.spaceType,
-        display_type: form.displayType || undefined,
+        venue_type: form.venueType,
+        display_type: form.displayType,
         address_line1: form.addressLine1 || undefined,
         address_line2: form.addressLine2 || undefined,
         city: form.city || undefined,
@@ -169,7 +162,7 @@ export function EditSpaceModal({ open, onOpenChange, space }: Props) {
         postal_code: form.postalCode || undefined,
         width_px: form.widthPx ? Number(form.widthPx) : undefined,
         height_px: form.heightPx ? Number(form.heightPx) : undefined,
-        size_label: form.sizeLabel || undefined,
+        size_label: inchesLabel(form.sizeInches),
         cpm: Number(form.cpm),
         est_daily_impressions: form.estDailyImpressions ? Number(form.estDailyImpressions) : undefined,
         interests: interests.length > 0 ? interests : undefined,
@@ -193,7 +186,11 @@ export function EditSpaceModal({ open, onOpenChange, space }: Props) {
   };
 
   const handleOpenChange = (next: boolean) => {
-    if (!next) { setForm(toFormState(space)); setLocationSearch(""); }
+    if (!next) {
+      setForm(toFormState(space));
+      setLocationSearch("");
+      setNameError(""); setCpmError(""); setVenueError(""); setSpecError({});
+    }
     onOpenChange(next);
   };
 
@@ -221,27 +218,29 @@ export function EditSpaceModal({ open, onOpenChange, space }: Props) {
             </div>
 
             <div className="space-y-1.5">
-              <Label>Space type</Label>
-              <Select value={form.spaceType} onValueChange={v => handleSelect("spaceType", v)}>
-                <SelectTrigger className="h-10 rounded-lg border-[#d7dce3] text-sm focus:ring-[#3a47c2]">
-                  <SelectValue />
+              <Label htmlFor="es-venueType">Venue type <span className="text-red-500">*</span></Label>
+              <Select value={form.venueType} onValueChange={v => handleSelect("venueType", v)}>
+                <SelectTrigger id="es-venueType" className="h-10 rounded-lg border-[#d7dce3] text-sm focus:ring-[#3a47c2]">
+                  <SelectValue placeholder="Select venue type" />
                 </SelectTrigger>
                 <SelectContent>
-                  {SPACE_TYPES.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
+                  {VENUE_TYPES.map(v => <SelectItem key={v} value={v}>{venueLabel(v)}</SelectItem>)}
                 </SelectContent>
               </Select>
+              {venueError && <p className="mt-1 text-xs text-red-500">{venueError}</p>}
             </div>
 
             <div className="space-y-1.5">
-              <Label>Display type</Label>
+              <Label htmlFor="es-displayType">Display type <span className="text-red-500">*</span></Label>
               <Select value={form.displayType} onValueChange={v => handleSelect("displayType", v)}>
-                <SelectTrigger className="h-10 rounded-lg border-[#d7dce3] text-sm focus:ring-[#3a47c2]">
+                <SelectTrigger id="es-displayType" className="h-10 rounded-lg border-[#d7dce3] text-sm focus:ring-[#3a47c2]">
                   <SelectValue placeholder="Select display type" />
                 </SelectTrigger>
                 <SelectContent>
                   {DISPLAY_TYPES.map(o => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}
                 </SelectContent>
               </Select>
+              {specError.displayType && <p className="mt-1 text-xs text-red-500">{specError.displayType}</p>}
             </div>
 
             <div className="col-span-2 space-y-1.5">
@@ -307,19 +306,22 @@ export function EditSpaceModal({ open, onOpenChange, space }: Props) {
             <div className="space-y-1.5">
               <Label htmlFor="es-widthPx">Width (px)</Label>
               <Input id="es-widthPx" name="widthPx" type="number" min="0" value={form.widthPx}
-                onChange={handleChange} placeholder="1920" className={inputCn} />
+                onChange={handleChange} placeholder="1920" className={specError.widthPx ? inputErrCn : inputCn} />
+              {specError.widthPx && <p className="mt-1 text-xs text-red-500">{specError.widthPx}</p>}
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="es-heightPx">Height (px)</Label>
               <Input id="es-heightPx" name="heightPx" type="number" min="0" value={form.heightPx}
-                onChange={handleChange} placeholder="1080" className={inputCn} />
+                onChange={handleChange} placeholder="1080" className={specError.heightPx ? inputErrCn : inputCn} />
+              {specError.heightPx && <p className="mt-1 text-xs text-red-500">{specError.heightPx}</p>}
             </div>
 
             <div className="col-span-2 space-y-1.5">
-              <Label htmlFor="es-sizeLabel">Size label</Label>
-              <Input id="es-sizeLabel" name="sizeLabel" value={form.sizeLabel}
-                onChange={handleChange} placeholder="16:9 landscape" className={inputCn} />
+              <Label htmlFor="es-sizeInches">Screen size (inches, corner to corner)</Label>
+              <Input id="es-sizeInches" name="sizeInches" type="number" min="1" value={form.sizeInches}
+                onChange={handleChange} placeholder="55" className={specError.sizeInches ? inputErrCn : inputCn} />
+              {specError.sizeInches && <p className="mt-1 text-xs text-red-500">{specError.sizeInches}</p>}
             </div>
 
             <div className="col-span-2 space-y-1.5">

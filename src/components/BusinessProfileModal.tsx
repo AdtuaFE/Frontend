@@ -4,7 +4,7 @@ import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
 import { Label } from "@/components/ui/label";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { saveWizardData, loadWizardData, businessOptions, BUSINESS_TO_VENUE } from "@/pages/Onboarding";
+import { saveWizardData, loadWizardData, businessOptions } from "@/pages/Onboarding";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
@@ -35,19 +35,8 @@ export function BusinessProfileModal({ open, onOpenChange, onComplete }: Props) 
     if (!accountType) return;
     setIsSubmitting(true);
     try {
-      // Derive venue_type from selected business types for broadcaster
-      let venueType: string | null = null;
-      if (isBroadcaster) {
-        const allTypes = customBusiness.trim() ? [...businessTypes, customBusiness.trim()] : businessTypes;
-        for (const t of allTypes) {
-          const mapped = BUSINESS_TO_VENUE[t];
-          if (mapped) { venueType = mapped; break; }
-        }
-        if (!venueType && allTypes.length > 0) venueType = "other";
-      }
-
       const existing = loadWizardData();
-      saveWizardData({ ...existing, accountType, businessTypes, customBusiness, venueType });
+      saveWizardData({ ...existing, accountType, businessTypes, customBusiness });
 
       // Persist company/org name to profile if provided
       if (companyName.trim()) {

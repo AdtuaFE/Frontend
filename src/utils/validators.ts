@@ -1,19 +1,15 @@
+import { specErrors } from "@/lib/spaceTypes";
+
 export type FieldErrors = Partial<Record<string, string>>;
 
 const NAME_RE = /^[a-zA-Z\s\-']+$/;
 
-const SPACE_TYPES = [
-  "billboard", "digital_screen", "window_display", "poster",
-  "transit_shelter", "vehicle_wrap", "projection", "other",
-] as const;
-
-const DISPLAY_TYPES = [
-  "static", "digital_led", "backlit", "neon", "projection", "other",
-] as const;
-
 type ProfileFields = { firstName: string; lastName: string };
 type AdvertiserFields = { campaignName: string; totalBudget: string; startDate: string; endDate: string };
-type BroadcasterFields = { spaceName: string; spaceType: string; displayType: string; city: string; country: string; cpm: string };
+type BroadcasterFields = {
+  spaceName: string; venueType: string; displayType: string; widthPx: string; heightPx: string; sizeInches: string;
+  city: string; country: string; cpm: string;
+};
 
 /** Section 1 — PATCH /api/user/profile */
 export function validateProfileSection(fields: ProfileFields): FieldErrors {
@@ -70,17 +66,8 @@ export function validateBroadcasterSection(fields: BroadcasterFields): FieldErro
 
   if (!fields.spaceName.trim()) errors.spaceName = "Space name is required";
 
-  if (!fields.spaceType.trim()) {
-    errors.spaceType = "Space type is required";
-  } else if (!(SPACE_TYPES as readonly string[]).includes(fields.spaceType)) {
-    errors.spaceType = `Must be one of: ${SPACE_TYPES.join(", ")}`;
-  }
-
-  if (!fields.displayType.trim()) {
-    errors.displayType = "Display type is required";
-  } else if (!(DISPLAY_TYPES as readonly string[]).includes(fields.displayType)) {
-    errors.displayType = `Must be one of: ${DISPLAY_TYPES.join(", ")}`;
-  }
+  if (!fields.venueType) errors.venueType = "Pick a venue type";
+  Object.assign(errors, specErrors(fields));
 
   if (!fields.city.trim()) errors.city = "City is required";
   if (!fields.country.trim()) errors.country = "Country is required";

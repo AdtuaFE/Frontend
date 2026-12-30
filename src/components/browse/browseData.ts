@@ -5,6 +5,7 @@
 // screens and slots. The queries use the same keys as the space and campaign pages, so they share
 // one cache.
 
+import { VENUE_TYPES, parseInches, venueLabel } from "@/lib/spaceTypes";
 import { useQueries } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { roundCents } from "@/lib/money";
@@ -125,11 +126,8 @@ export function fmtPlay(n: number): string {
   return n.toLocaleString("en-US", { style: "currency", currency: "USD", maximumSignificantDigits: 2 });
 }
 
-/** Inches read from a free-text size label like `55"`, `55 in` or `55-inch`. */
-export function sizeInches(s: Space): number | null {
-  const m = s.size_label?.match(/(\d+(?:\.\d+)?)\s*(?:"|”|in\b|inch)/i);
-  return m ? Number(m[1]) : null;
-}
+/** The screen's size in inches, when its label gives one. */
+export const sizeInches = (s: Space): number | null => parseInches(s.size_label);
 
 export type Orientation = "landscape" | "portrait";
 export function orientation(s: Space): Orientation | null {
@@ -137,18 +135,7 @@ export function orientation(s: Space): Orientation | null {
   return s.width_px >= s.height_px ? "landscape" : "portrait";
 }
 
-export const VENUE_TYPES = [
-  "shopping_mall", "gym", "transit_station", "restaurant", "bar", "office_building", "street_facing",
-  "airport", "hotel", "cinema", "stadium", "university", "healthcare", "other",
-] as const;
-
-const VENUE_LABEL: Record<string, string> = {
-  shopping_mall: "Shopping mall", gym: "Gym", transit_station: "Transit station", restaurant: "Restaurant",
-  bar: "Bar", office_building: "Office building", street_facing: "Street facing", airport: "Airport",
-  hotel: "Hotel", cinema: "Cinema", stadium: "Stadium", university: "University", healthcare: "Healthcare",
-  other: "Other",
-};
-export const venueLabel = (v: string) => VENUE_LABEL[v] ?? v.replace(/_/g, " ").replace(/^./, c => c.toUpperCase());
+export { VENUE_TYPES, venueLabel };
 
 /** "Screen in a shopping mall", or the city when the venue isn't set. */
 export function spaceSubtitle(s: Space): string {

@@ -1,6 +1,6 @@
 import { useNavigate } from "react-router-dom";
-import { MapPin, Monitor, Navigation } from "lucide-react";
-import { fmt } from "@/lib/utils";
+import { Building2, MapPin, Navigation } from "lucide-react";
+import { venueLabel } from "@/lib/spaceTypes";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import type { SpaceInfo } from "@/components/CreateBookingModal";
@@ -12,7 +12,7 @@ export type Space = {
   broadcaster_id: number;
   name: string;
   description: string | null;
-  space_type: string;
+  venue_type?: string | null;
   display_type: string;
   city: string | null;
   region: string | null;
@@ -46,10 +46,12 @@ export function SpaceCard({
           </span>
         </div>
         <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm text-muted-foreground">
-          <span className="flex items-center gap-1">
-            <Monitor className="h-3.5 w-3.5" />
-            {fmt(space.space_type)}
-          </span>
+          {space.venue_type && (
+            <span className="flex items-center gap-1">
+              <Building2 className="h-3.5 w-3.5" />
+              {venueLabel(space.venue_type)}
+            </span>
+          )}
           {(space.city || space.region || space.country) && (
             <span className="flex items-center gap-1">
               <MapPin className="h-3.5 w-3.5" />

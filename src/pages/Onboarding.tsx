@@ -7,26 +7,12 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { useAuth } from "@/context/AuthContext";
 
-// Maps the wizard's business type labels to the BE space venue_type enum
-export const BUSINESS_TO_VENUE: Record<string, string> = {
-  Restaurant: "restaurant",
-  "Real estate": "other",
-  Retail: "shopping_mall",
-  Healthcare: "healthcare",
-  Technology: "office_building",
-  Education: "university",
-  Entertainment: "cinema",
-  Automotive: "other",
-  Finance: "office_building",
-};
-
 export type WizardData = {
   accountType: "business" | "individual" | null;
   businessTypes: string[];
   customBusiness: string;
   adBudget: string;
   adCreativesReady: "yes" | "no" | null;
-  venueType: string | null;
 };
 
 const WIZARD_KEY = "adtua_wizard";
@@ -40,7 +26,7 @@ export function loadWizardData(): WizardData {
     const raw = localStorage.getItem(WIZARD_KEY);
     if (raw) return JSON.parse(raw) as WizardData;
   } catch { /* ignore */ }
-  return { accountType: null, businessTypes: [], customBusiness: "", adBudget: "", adCreativesReady: null, venueType: null };
+  return { accountType: null, businessTypes: [], customBusiness: "", adBudget: "", adCreativesReady: null };
 }
 
 export const businessOptions = [
@@ -75,22 +61,12 @@ const Onboarding = () => {
   };
 
   const persistAndContinue = () => {
-    // Derive venue_type from selected business types (broadcaster only) — first match wins
-    let venueType: string | null = null;
-    if (isBroadcaster) {
-      const allTypes = customBusiness ? [...businessTypes, customBusiness] : businessTypes;
-      for (const t of allTypes) {
-        const mapped = BUSINESS_TO_VENUE[t];
-        if (mapped) { venueType = mapped; break; }
-      }
-      if (!venueType && allTypes.length > 0) venueType = "other";
-    }
-    saveWizardData({ accountType, businessTypes, customBusiness, adBudget, adCreativesReady, venueType });
+    saveWizardData({ accountType, businessTypes, customBusiness, adBudget, adCreativesReady });
     navigate("/onboarding-form");
   };
 
   const handleDoItLater = () => {
-    saveWizardData({ accountType, businessTypes, customBusiness, adBudget, adCreativesReady, venueType: null });
+    saveWizardData({ accountType, businessTypes, customBusiness, adBudget, adCreativesReady });
     navigate("/onboarding-form");
   };
 

@@ -4,11 +4,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { RadioGroup, RadioGroupItem } from "@/components/ui/radio-group";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { useNavigate } from "react-router-dom";
 import { api } from "@/lib/api";
 import { useAuth } from "@/context/AuthContext";
 import { loadWizardData } from "@/pages/Onboarding";
+import { DISPLAY_TYPES, SPACE_TYPE, VENUE_TYPES, inchesLabel, venueLabel } from "@/lib/spaceTypes";
 import { toast } from "sonner";
 import {
   validateProfileSection,
@@ -45,11 +47,11 @@ type FormData = {
   spaceName: string;
   spaceDescription: string;
   interests: string;
-  spaceType: string;
+  venueType: string;
   displayType: string;
   widthPx: string;
   heightPx: string;
-  sizeLabel: string;
+  sizeInches: string;
   cpm: string;
   estDailyImpressions: string;
 };
@@ -96,16 +98,16 @@ const OnboardingForm = () => {
     addressLine2: "",
     city: user?.city ?? "",
     region: user?.region ?? "",
-    country: user?.country ?? "",
+    country: user?.country || "US",
     postalCode: user?.postal_code ?? "",
     spaceName: "",
     spaceDescription: "",
     interests: "",
-    spaceType: "",
+    venueType: "",
     displayType: "",
     widthPx: "",
     heightPx: "",
-    sizeLabel: "",
+    sizeInches: "",
     cpm: "",
     estDailyImpressions: "",
   });
@@ -133,6 +135,11 @@ const OnboardingForm = () => {
     }
   };
 
+  const handleSelect = (name: "venueType" | "displayType", value: string) => {
+    setFormData((prev) => ({ ...prev, [name]: value }));
+    setFieldErrors((prev) => ({ ...prev, [name]: undefined }));
+  };
+
   const handleRoleChange = (value: string) => {
     setFormData((prev) => ({ ...prev, role: value as Role }));
     setFieldErrors({});
@@ -153,8 +160,11 @@ const OnboardingForm = () => {
       }) : {}),
       ...(showBroadcasterFields ? validateBroadcasterSection({
         spaceName: formData.spaceName,
-        spaceType: formData.spaceType,
+        venueType: formData.venueType,
         displayType: formData.displayType,
+        widthPx: formData.widthPx,
+        heightPx: formData.heightPx,
+        sizeInches: formData.sizeInches,
         city: formData.city,
         country: formData.country,
         cpm: formData.cpm,
@@ -216,17 +226,17 @@ const OnboardingForm = () => {
         await api.post("/api/spaces", {
           name: formData.spaceName,
           description: formData.spaceDescription || undefined,
-          space_type: formData.spaceType,
+          space_type: SPACE_TYPE,
           display_type: formData.displayType,
           city: formData.city,
           country: formData.country,
           cpm: Number(formData.cpm),
           width_px: formData.widthPx ? Number(formData.widthPx) : undefined,
           height_px: formData.heightPx ? Number(formData.heightPx) : undefined,
-          size_label: formData.sizeLabel || undefined,
+          size_label: inchesLabel(formData.sizeInches),
           est_daily_impressions: formData.estDailyImpressions ? Number(formData.estDailyImpressions) : undefined,
           interests: interestsList.length > 0 ? interestsList : undefined,
-          venue_type: wizard.venueType || undefined,
+          venue_type: formData.venueType,
           address_line1: formData.addressLine1 || undefined,
           region: formData.region || undefined,
           postal_code: formData.postalCode || undefined,
@@ -481,33 +491,46 @@ const OnboardingForm = () => {
                   )}
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="spaceType">Space type <span className="text-red-500">*</span></Label>
-                  <Input id="spaceType" name="spaceType" value={formData.spaceType} onChange={handleChange}
-                    placeholder="digital_screen, billboard, transit_shelter"
-                    className={fieldErrors.spaceType ? inputErrCn : inputCn} />
-                  <FieldError msg={fieldErrors.spaceType} />
+                  <Label htmlFor="venueType">Venue type <span className="text-red-500">*</span></Label>
+                  <Select value={formData.venueType} onValueChange={v => handleSelect("venueType", v)}>
+                    <SelectTrigger id="venueType" className={fieldErrors.venueType ? inputErrCn : inputCn}>
+                      <SelectValue placeholder="Select venue type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {VENUE_TYPES.map(v => <SelectItem key={v} value={v}>{venueLabel(v)}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
+                  <FieldError msg={fieldErrors.venueType} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="displayType">Display type <span className="text-red-500">*</span></Label>
-                  <Input id="displayType" name="displayType" value={formData.displayType} onChange={handleChange}
-                    placeholder="digital_led, static, backlit"
-                    className={fieldErrors.displayType ? inputErrCn : inputCn} />
+                  <Select value={formData.displayType} onValueChange={v => handleSelect("displayType", v)}>
+                    <SelectTrigger id="displayType" className={fieldErrors.displayType ? inputErrCn : inputCn}>
+                      <SelectValue placeholder="Select display type" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {DISPLAY_TYPES.map(d => <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>)}
+                    </SelectContent>
+                  </Select>
                   <FieldError msg={fieldErrors.displayType} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="widthPx">Width (px)</Label>
                   <Input id="widthPx" name="widthPx" type="number" min="0" value={formData.widthPx}
-                    onChange={handleChange} placeholder="1920" className={inputCn} />
+                    onChange={handleChange} placeholder="1920" className={fieldErrors.widthPx ? inputErrCn : inputCn} />
+                  <FieldError msg={fieldErrors.widthPx} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="heightPx">Height (px)</Label>
                   <Input id="heightPx" name="heightPx" type="number" min="0" value={formData.heightPx}
-                    onChange={handleChange} placeholder="1080" className={inputCn} />
+                    onChange={handleChange} placeholder="1080" className={fieldErrors.heightPx ? inputErrCn : inputCn} />
+                  <FieldError msg={fieldErrors.heightPx} />
                 </div>
                 <div className="space-y-2">
-                  <Label htmlFor="sizeLabel">Size label</Label>
-                  <Input id="sizeLabel" name="sizeLabel" value={formData.sizeLabel} onChange={handleChange}
-                    placeholder="16:9 landscape" className={inputCn} />
+                  <Label htmlFor="sizeInches">Screen size (inches, corner to corner)</Label>
+                  <Input id="sizeInches" name="sizeInches" type="number" min="1" value={formData.sizeInches}
+                    onChange={handleChange} placeholder="55" className={fieldErrors.sizeInches ? inputErrCn : inputCn} />
+                  <FieldError msg={fieldErrors.sizeInches} />
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="cpm">CPM <span className="text-red-500">*</span></Label>

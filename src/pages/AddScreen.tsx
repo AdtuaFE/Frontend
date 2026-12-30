@@ -10,7 +10,7 @@ import { Steps } from "@/components/addspace/primitives";
 import { StepScreens } from "@/components/addspace/StepScreens";
 import { StepSchedule } from "@/components/addspace/StepSchedule";
 import {
-  emptyDraft, emptyScreen, screenNameError, slotErrors, toScreenRequests, type ScreenDraft,
+  emptyDraft, emptyScreen, remainingErrors, screenNameError, slotErrors, toScreenRequests, type ScreenDraft,
 } from "@/components/addspace/types";
 import {
   SCREEN_ALLOWANCE_KEY, isVisibleScreen, limitMessage, screensLeft, useScreenAllowance,
@@ -56,16 +56,24 @@ const AddScreen = () => {
     .map(s => s.label);
   const left = allowance ? screensLeft(allowance) : 0;
 
-  const validate = (which: AddScreenStep): boolean => {
-    const e: Record<string, string> = {};
+  const errorsIn = (which: AddScreenStep, s: ScreenDraft): Record<string, string> => {
     if (which === "screen") {
-      const nameError = screenNameError(screen.name, takenNames);
-      if (nameError) e[`screen.${screen.id}.name`] = nameError;
-      if (!screen.displayType) e[`screen.${screen.id}.displayType`] = "Pick a display type";
-    } else {
-      Object.assign(e, slotErrors(screen.slots));
-      if (!screen.slots.some(s => s.days.length > 0)) e[`screen.${screen.id}.slots`] = "Pick at least one day";
+      const nameError = screenNameError(s.name, takenNames);
+      return nameError ? { [`screen.${s.id}.name`]: nameError } : {};
     }
+    const e = slotErrors(s.slots);
+    if (!s.slots.some(slot => slot.days.length > 0)) e[`screen.${s.id}.slots`] = "Pick at least one day";
+    return e;
+  };
+
+  /** Applies an edit; a message goes away once its field is put right. */
+  const changeScreen = (next: ScreenDraft) => {
+    setScreen(next);
+    setErrors(shown => remainingErrors(shown, { ...errorsIn("screen", next), ...errorsIn("schedule", next) }));
+  };
+
+  const validate = (which: AddScreenStep): boolean => {
+    const e = errorsIn(which, screen);
     setErrors(e);
     if (Object.keys(e).length) {
       toast.error(Object.values(e)[0]);
@@ -189,7 +197,7 @@ const AddScreen = () => {
                 screens={[screen]}
                 allowMultiple={false}
                 errors={errors}
-                onChange={([next]) => setScreen(next)}
+                onChange={([next]) => changeScreen(next)}
                 onBack={() => navigate(`/spaces/${spaceId}`)}
                 onNext={toSchedule}
               />
@@ -199,7 +207,7 @@ const AddScreen = () => {
               <StepSchedule
                 screens={[screen]}
                 errors={errors}
-                onChange={([next]) => setScreen(next)}
+                onChange={([next]) => changeScreen(next)}
                 onBack={() => goTo("screen")}
                 onNext={submit}
                 nextLabel={submitting ? "Adding…" : "Add screen"}

@@ -7,6 +7,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
+import { WHOLE_CENTS_ERROR, isWholeCents } from "@/lib/money";
 import { fmtPrice } from "@/components/browse/browseData";
 import { toast } from "sonner";
 
@@ -156,6 +157,11 @@ export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudge
     );
     if (invalid) {
       toast.error("Select slots, fill daily playbacks, and set a price for each space");
+      return;
+    }
+    // The backend takes offer prices in whole cents only (BE #55); say so here instead of a 400.
+    if (entries.some(([, s]) => !isWholeCents(s.price))) {
+      toast.error(`Proposed price: ${WHOLE_CENTS_ERROR}`);
       return;
     }
 

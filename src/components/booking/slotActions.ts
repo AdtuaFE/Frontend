@@ -3,6 +3,7 @@
 // is five rows: pausing or releasing it means one call per row, and its preview is their sum.
 
 import { api, ApiError } from "@/lib/api";
+import { exact, roundCents } from "@/lib/money";
 
 /** What a cancel or release would move right now. Previews write nothing. */
 export type MoneyPreview = {
@@ -43,13 +44,11 @@ export const cancelBooking = (bookingId: number, expectedFee: number) =>
 /** The backend's 409: the fee went up since the preview, or the booking changed meanwhile. Nothing was done. */
 export const isConflict = (err: unknown) => err instanceof ApiError && err.status === 409;
 
-const cents = (n: number) => Math.round(n * 100) / 100;
-
-/** One time slot's preview: the sum of its weekday rows. They share a booking, so one deadline. */
+/** One time slot's preview: the exact sum of its weekday rows, rounded only when shown. They share a booking, so one deadline. */
 export function sumPreviews(previews: MoneyPreview[]): MoneyPreview {
   return {
-    advertiser_refund: cents(previews.reduce((n, p) => n + (Number(p.advertiser_refund) || 0), 0)),
-    broadcaster_credit: cents(previews.reduce((n, p) => n + (Number(p.broadcaster_credit) || 0), 0)),
+    advertiser_refund: exact(previews.reduce((n, p) => n + (Number(p.advertiser_refund) || 0), 0)),
+    broadcaster_credit: exact(previews.reduce((n, p) => n + (Number(p.broadcaster_credit) || 0), 0)),
     grace_deadline: previews.find(p => p.grace_deadline)?.grace_deadline ?? null,
   };
 }
@@ -77,14 +76,24 @@ export type FeeBreakdown = {
  * Splits a preview into the sheet's rows. The backend sends what goes back to the advertiser and
  * what the broadcaster keeps; together they are everything not yet played, so the broadcaster's
  * part is the fee. `booked` is the value of the time slots being given up.
+ *
+ * The rows are whole cents that add up on screen: played + fee + refund is the booked value to the
+ * nearest cent. Under half a cent of difference is rounding, not something that played.
+ *
+ * Before the start date nothing can have played, so there the preview alone says what's left:
+ * `booked` can be a cent higher when the backend rounded an earlier release.
  */
-export function feeBreakdown(p: MoneyPreview, booked: number): FeeBreakdown {
-  const refund = cents(Number(p.advertiser_refund) || 0);
-  const fee = cents(Number(p.broadcaster_credit) || 0);
-  const left = cents(refund + fee);
-  const played = Math.max(0, cents(booked - left));
-  const feePct = left > 0 ? Math.round((fee / left) * 100) : 0;
-  return { left, played, fee, refund, feePct };
+export function feeBreakdown(p: MoneyPreview, bookedValue: number, started = true): FeeBreakdown {
+  const rawFee = Number(p.broadcaster_credit) || 0;
+  const rawLeft = exact((Number(p.advertiser_refund) || 0) + rawFee);
+  const booked = started ? bookedValue : rawLeft;
+  const total = roundCents(Math.max(booked, rawLeft));
+  const fee = roundCents(rawFee);
+  const refund = roundCents(rawLeft - rawFee);
+  const feePct = rawLeft > 0 ? Math.round((rawFee / rawLeft) * 100) : 0;
+  const played = exact(booked - rawLeft) >= 0.005 ? roundCents(total - fee - refund) : 0;
+  if (played > 0) return { left: roundCents(total - played), played, fee, refund, feePct };
+  return { left: total, played: 0, fee, refund: roundCents(total - fee), feePct };
 }
 
 /** Still inside the free window. */
@@ -121,6 +130,32 @@ export const previewWentStale = (p: Pick<MoneyPreview, "grace_deadline">, fetche
 
 /** "−$54.00": money that leaves, with a real minus sign. */
 export const minus = (s: string) => `−${s}`;
+
+/**
+ * Names for time slots in a sentence. Two time slots can share a label (the same label on different
+ * days or hours), so a repeated label gets its days and hours: "Evening (Fri, 3 to 6 PM UTC)".
+ */
+export function timeSlotNames(slots: { label: string; schedule: string }[]): string[] {
+  const count = new Map<string, number>();
+  for (const s of slots) count.set(s.label, (count.get(s.label) ?? 0) + 1);
+  return slots.map(s => ((count.get(s.label) ?? 0) > 1 && s.schedule ? `${s.label} (${s.schedule})` : s.label));
+}
+
+/**
+ * Activity entries for time slots that were released or paused. Neither carries a timestamp, so they
+ * have no time. A cancelled booking releases every live row itself, so its rows aren't listed one by
+ * one: "Cancelled" already says it, and they'd read as if each was released by hand.
+ * Days dropped or moved before the approval don't count: the rest of the time slot was still released.
+ */
+export function slotActivity(rows: { name: string; statuses: string[]; paused: boolean }[], cancelled: boolean): string[] {
+  const out: string[] = [];
+  for (const r of rows) {
+    const kept = r.statuses.filter(s => s !== "dropped" && s !== "rescheduled");
+    if (!cancelled && kept.length > 0 && kept.every(s => s === "released")) out.push(`${r.name} released`);
+    else if (r.paused) out.push(`Ads paused on ${r.name}`);
+  }
+  return out;
+}
 
 /** "Lunch", "Lunch and Evenings", "Breakfast, Lunch and Evenings". */
 export function joinNames(names: string[]): string {

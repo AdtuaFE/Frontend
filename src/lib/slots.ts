@@ -1,3 +1,4 @@
+import { isWholeCents } from "@/lib/money";
 export type ScreenSlot = {
   id: number;
   screen_id: number;
@@ -73,6 +74,9 @@ export function toGroupEditForm(card: SlotCard): SlotEditForm {
   };
 }
 
+/** The price is a real number but goes past cents, which the backend refuses. */
+export const slotPriceTooPrecise = (form: SlotEditForm) => isPositiveNumber(form.total_price) && !isWholeCents(form.total_price);
+
 export function isSlotEditFormComplete(form: SlotEditForm, varies?: SlotFieldVariance): boolean {
   // Varied times must be left completely blank or filled as a pair so a partial change can't invert another day.
   const timesOk =
@@ -87,7 +91,8 @@ export function isSlotEditFormComplete(form: SlotEditForm, varies?: SlotFieldVar
     timesOk &&
     numericOk(form.est_impressions_per_playback, varies?.impressions) &&
     numericOk(form.daily_capacity_playbacks, varies?.capacity) &&
-    numericOk(form.total_price, varies?.price)
+    numericOk(form.total_price, varies?.price) &&
+    !slotPriceTooPrecise(form)
   );
 }
 

@@ -4,6 +4,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowLeft, Check, Info, Play, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { cn } from "@/lib/utils";
 import { fmtPrice } from "@/components/browse/browseData";
 import { Btn, CheckMark } from "@/components/browse/primitives";
@@ -71,11 +72,14 @@ export function OfferSheet({ booking, advertiser, place, slot, onClose }: {
   const deadline = answerDeadline(booking.created_at);
   const toggle = (k: string) => setTicked(t => { const n = new Set(t); if (n.has(k)) n.delete(k); else n.add(k); return n; });
 
-  const refresh = () => Promise.all([
-    queryClient.invalidateQueries({ queryKey: ["bookings"] }),
-    queryClient.invalidateQueries({ queryKey: ["booking", booking.id] }),
-    queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] }),
-  ]);
+  const refresh = () => {
+    refreshActionItems(queryClient);
+    return Promise.all([
+      queryClient.invalidateQueries({ queryKey: ["bookings"] }),
+      queryClient.invalidateQueries({ queryKey: ["booking", booking.id] }),
+      queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] }),
+    ]);
+  };
 
   const submit = async () => {
     setBusy(true);

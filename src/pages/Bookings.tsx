@@ -6,6 +6,7 @@ import { useAuth } from "@/context/AuthContext";
 import { userRoles } from "@/lib/roles";
 import { api } from "@/lib/api";
 import { BroadcasterBookings, type BroadcasterBooking } from "@/components/booking/BroadcasterBookings";
+import { fmtPrice } from "@/components/browse/browseData";
 
 type Booking = {
   id: number;
@@ -104,7 +105,7 @@ const Bookings = () => {
                       <p className="mt-3 text-sm text-muted-foreground">{b.start_date} – {b.end_date}</p>
                       {b.total_price != null && (
                         <p className="mt-1 text-sm text-muted-foreground">
-                          Total: <span className="font-medium text-foreground">${b.total_price.toLocaleString()}</span>
+                          Total: <span className="font-medium text-foreground">{fmtPrice(b.total_price)}</span>
                         </p>
                       )}
                     </CardContent>
@@ -147,7 +148,7 @@ const Bookings = () => {
                       <p className="mt-3 text-sm text-muted-foreground">{b.start_date} – {b.end_date}</p>
                       {b.total_price != null && (
                         <p className="mt-1 text-sm text-muted-foreground">
-                          Revenue: <span className="font-medium text-foreground">${b.total_price.toLocaleString()}</span>
+                          Revenue: <span className="font-medium text-foreground">{fmtPrice(b.total_price)}</span>
                         </p>
                       )}
                     </CardContent>

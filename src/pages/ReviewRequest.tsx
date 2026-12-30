@@ -4,8 +4,10 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Check, Clock, Pencil, Plus, X } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { cn } from "@/lib/utils";
 import { campaignAssetLabel, spotsFor } from "@/lib/creative";
+import { ceilCents, floorCents, roundCents } from "@/lib/money";
 import { AppLayout } from "@/components/AppLayout";
 import { campaignMoney, type Booking, type Campaign } from "@/components/campaigns/campaignData";
 import { AVAILABILITY_KEY } from "@/components/booking/availability";
@@ -89,8 +91,8 @@ const ReviewRequest = () => {
   const total = quote.total;
   const allDays = daysIn(draft.start, draft.end, [1, 2, 3, 4, 5, 6, 7]);
   const left = campaign ? campaignMoney(Number(campaign.total_budget) || 0, bookings.filter(b => b.campaign_id === campaign.id)).left : null;
-  const short = total != null && wallet != null && total > wallet ? Math.ceil((total - wallet) * 100) / 100 : null;
-  const overBudget = total != null && left != null && total > left;
+  const short = total != null && wallet != null && total > wallet ? ceilCents(total - wallet) : null;
+  const overBudget = total != null && left != null && roundCents(total) > left;
   const pickedLabels = draft.picks.map(p => groups.find(g => g.key === p.key)?.label).filter(Boolean) as string[];
   const otherError = (sendError ?? quote.error) && !issues.length ? (sendError ?? quote.error) : null;
 
@@ -145,6 +147,7 @@ const ReviewRequest = () => {
       const finalTotal = Number(booking.total_price) || total;
       clearDraft(spaceId);
       setSent({ booking, total: finalTotal, walletAfter: wallet != null ? wallet - finalTotal : null });
+      refreshActionItems(queryClient);
       void queryClient.invalidateQueries({ queryKey: ["bookings"] });
       void queryClient.invalidateQueries({ queryKey: [AVAILABILITY_KEY, spaceId] });
       void queryClient.invalidateQueries({ queryKey: ["wallet"] });
@@ -194,7 +197,7 @@ const ReviewRequest = () => {
               <div className="border-t border-[#e3e5ea] bg-[#f8faff] px-6 py-4">
                 <KeyValues rows={[
                   ["On hold from your wallet", fmtPrice(sent.total)],
-                  ...(sent.walletAfter != null ? [["Available balance", fmtPrice(Math.max(0, sent.walletAfter))] as [string, string]] : []),
+                  ...(sent.walletAfter != null ? [["Available balance", fmtPrice(floorCents(Math.max(0, sent.walletAfter)))] as [string, string]] : []),
                 ]} />
               </div>
             </section>
@@ -311,8 +314,8 @@ const ReviewRequest = () => {
             <div className="flex flex-col gap-2">
               <h3 className="m-0 text-sm font-medium leading-5">Wallet</h3>
               <KeyValues rows={[
-                ["Available balance", wallet == null ? "…" : fmtPrice(wallet)],
-                ...(short == null && wallet != null && total != null ? [["After this request", fmtPrice(wallet - total)] as [string, string]] : []),
+                ["Available balance", wallet == null ? "…" : fmtPrice(floorCents(wallet))],
+                ...(short == null && wallet != null && total != null ? [["After this request", fmtPrice(floorCents(wallet - total))] as [string, string]] : []),
               ]} />
             </div>
             {left != null && (
@@ -320,7 +323,7 @@ const ReviewRequest = () => {
                 <h3 className="m-0 text-sm font-medium leading-5">Campaign budget</h3>
                 <KeyValues rows={[
                   ["Left to spend", fmtPrice(left)],
-                  ...(total != null ? [["After this request", fmtPrice(left - total), overBudget ? "text-[#aa0f16]" : undefined] as [string, string, string?]] : []),
+                  ...(total != null ? [["After this request", fmtPrice(left - roundCents(total)), overBudget ? "text-[#aa0f16]" : undefined] as [string, string, string?]] : []),
                 ]} />
               </div>
             )}
@@ -339,7 +342,7 @@ const ReviewRequest = () => {
               </Callout>
             )}
             {overBudget && left != null && total != null && (
-              <Callout tone="warn" title={`${fmtPrice(total - left)} over Left to spend`}
+              <Callout tone="warn" title={`${fmtPrice(roundCents(total) - left)} over Left to spend`}
                 actions={<Link to={`/campaigns/${draft.campaignId}/edit`} className="inline-flex h-8 items-center rounded-lg border border-[#d2d4d9] bg-white px-3 text-xs font-medium hover:bg-[#f8faff]">Edit budget</Link>}>
                 <p>The budget is a planning guide, so you can still send this request. Your wallet is the real limit.</p>
               </Callout>

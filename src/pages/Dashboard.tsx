@@ -6,6 +6,7 @@ import { Card, CardContent } from "@/components/ui/card";
 import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { fmt } from "@/lib/utils";
+import { fmtPrice } from "@/components/browse/browseData";
 import { useAuth } from "@/context/AuthContext";
 import { loadWizardData } from "@/pages/Onboarding";
 import { AppLayout } from "@/components/AppLayout";
@@ -13,6 +14,7 @@ import { BusinessProfileModal } from "@/components/BusinessProfileModal";
 import { CreateBookingModal, type SpaceInfo } from "@/components/CreateBookingModal";
 import { SpaceMap, type MapSpace } from "@/components/SpaceMap";
 import { WelcomeScreen } from "@/components/WelcomeScreen";
+import { NeedsYourAction } from "@/components/NeedsYourAction";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -294,6 +296,9 @@ function ListView({
 
   return (
     <div className="max-w-6xl mx-auto space-y-10">
+      {/* What only this user can resolve comes first. */}
+      <NeedsYourAction showRole={isAdvertiser && isBroadcaster} />
+
       {/* Onboarding checklist */}
       {!allChecklistDone && (
         <div>
@@ -420,7 +425,7 @@ function ListView({
                     {o.spaces?.length > 0 && (
                       <p className="mt-3 text-xs text-muted-foreground">
                         {o.spaces.length} space{o.spaces.length !== 1 ? 's' : ''} ·{' '}
-                        <span className="font-medium text-foreground">${total.toLocaleString()}</span>
+                        <span className="font-medium text-foreground">{fmtPrice(total)}</span>
                       </p>
                     )}
                   </CardContent>
@@ -502,7 +507,7 @@ function ListView({
                     <p className="mt-3 text-xs text-muted-foreground">{b.start_date} – {b.end_date}</p>
                     {b.total_price != null && (
                       <p className="mt-1 text-xs text-muted-foreground">
-                        Total: <span className="font-medium text-foreground">${b.total_price.toLocaleString()}</span>
+                        Total: <span className="font-medium text-foreground">{fmtPrice(b.total_price)}</span>
                       </p>
                     )}
                   </CardContent>

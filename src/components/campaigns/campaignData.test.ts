@@ -44,6 +44,15 @@ describe("campaignMoney", () => {
     expect(m).toEqual({ spent: 90, booked: 260, waiting: 274, left: 876 });
   });
 
+  it("adds up to the budget when the parts have fractions of a cent", () => {
+    const m = campaignMoney(100, [
+      booking(1, { status: "completed", total_price: 10.0044 }),
+      booking(2, { status: "accepted", start_date: "2026-10-20", end_date: "2026-10-29", total_price: 10.0044 }),
+      booking(3, { status: "pending", total_price: 10.0044 }),
+    ], day("2026-10-10"));
+    expect(m).toEqual({ spent: 10, booked: 10, waiting: 10, left: 70 });
+  });
+
   it("never shows a negative amount left", () => {
     expect(campaignMoney(100, [booking(1, { status: "pending", total_price: 150 })]).left).toBe(0);
   });

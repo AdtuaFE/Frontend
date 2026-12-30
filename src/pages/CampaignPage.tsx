@@ -13,12 +13,14 @@ import {
 } from "@/components/ui/alert-dialog";
 import { Alert, Breadcrumb, CampaignButton, CampaignStatusText, RowStatusText } from "@/components/campaigns/CampaignBits";
 import { campaignToast } from "@/components/campaigns/campaignToast";
+import { useOfferDeepLink } from "@/components/campaigns/useOfferDeepLink";
 import {
   campaignMoney, campaignRows, fmtCampaignMoney, fmtRange, scheduleNote, spotsPerDay,
   type Booking, type Campaign, type CampaignRow, type CampaignStatus, type Money, type Offer,
 } from "@/components/campaigns/campaignData";
 import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import CampaignDetail from "@/pages/CampaignDetail";
 import { OfferDialog } from "@/components/campaigns/OfferDialog";
 import { CampaignAssetsSection } from "@/components/campaigns/CampaignAssetsSection";
@@ -206,6 +208,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
     queryKey: ["campaign-offers", campaign.id],
     queryFn: () => api.get<Offer[]>(`/api/campaigns/${campaign.id}/offers`),
   });
+  useOfferDeepLink(campaign.id, setOpenOffer);
 
   // Arriving from the form: say what just happened, once.
   useEffect(() => {
@@ -224,6 +227,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
   const isPublic = campaign.visibility !== "private";
 
   const refresh = async () => {
+    refreshActionItems(queryClient);
     await queryClient.invalidateQueries({ queryKey: ["campaign", campaign.id] });
     await queryClient.invalidateQueries({ queryKey: ["campaigns"] });
   };
@@ -258,6 +262,7 @@ function CampaignPage({ campaign }: { campaign: Campaign }) {
     setBusy(true);
     try {
       await api.delete(`/api/campaigns/${campaign.id}`);
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["campaigns"] });
       campaignToast("Campaign deleted");
       navigate("/campaigns");

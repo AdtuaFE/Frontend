@@ -13,6 +13,7 @@ import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { CREATIVE_MAX_BYTES } from "@/lib/creative";
+import { roundCents } from "@/lib/money";
 import { AppLayout } from "@/components/AppLayout";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { campaignMoney, fmtRange, type Booking, type Campaign } from "@/components/campaigns/campaignData";
@@ -291,7 +292,8 @@ function BookingPanel({ space, screen, slots, title }: {
   const issues = readCapacityIssues(quote.error, adSeconds);
   const capacity = issues[0] ?? null;
   const otherError = quote.error && !issues.length ? quote.error : null;
-  const over = left != null && total > left ? total - left : null;
+  // `left` is whole cents, so compare at cents: a fraction isn't over budget.
+  const over = left != null && roundCents(total) > left ? roundCents(total) - left : null;
   const totalDays = start && end ? daysIn(start, end, openDays) : 0;
   const allDays = start && end ? daysIn(start, end, [1, 2, 3, 4, 5, 6, 7]) : 0;
   const capGroup = capacity ? groups.find(g => g.label === capacity.label && picks.some(p => p.key === g.key)) : null;
@@ -383,7 +385,7 @@ function BookingPanel({ space, screen, slots, title }: {
           <hr className={hrCn} />
           <KeyValues total rows={[
             [`Total for ${allDays || 0} day${allDays === 1 ? "" : "s"}`, quote.pending && quote.total == null ? "…" : fmtPrice(total)],
-            ...(left != null ? [[over != null ? "Left to spend" : "Left to spend after this request", fmtPrice(over != null ? left : left - total)] as [string, string]] : []),
+            ...(left != null ? [[over != null ? "Left to spend" : "Left to spend after this request", fmtPrice(over != null ? left : left - roundCents(total))] as [string, string]] : []),
           ]} />
           {over != null && (
             <Callout tone="warn" title={`${fmtPrice(over)} over Left to spend`}

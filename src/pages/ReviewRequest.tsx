@@ -10,6 +10,7 @@ import { campaignAssetLabel, spotsFor } from "@/lib/creative";
 import { ceilCents, floorCents, roundCents } from "@/lib/money";
 import { AppLayout } from "@/components/AppLayout";
 import { campaignMoney, type Booking, type Campaign } from "@/components/campaigns/campaignData";
+import { AVAILABILITY_KEY } from "@/components/booking/availability";
 import { CreativePicker, type Creative } from "@/components/booking/CreativePicker";
 import { useWalletAvailable } from "@/components/booking/useWalletAvailable";
 import {
@@ -148,6 +149,7 @@ const ReviewRequest = () => {
       setSent({ booking, total: finalTotal, walletAfter: wallet != null ? wallet - finalTotal : null });
       refreshActionItems(queryClient);
       void queryClient.invalidateQueries({ queryKey: ["bookings"] });
+      void queryClient.invalidateQueries({ queryKey: [AVAILABILITY_KEY, spaceId] });
       void queryClient.invalidateQueries({ queryKey: ["wallet"] });
       void queryClient.invalidateQueries({ queryKey: ["campaign-assets", draft.campaignId] });
       if (booking.price_adjusted) {

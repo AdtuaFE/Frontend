@@ -3,8 +3,9 @@ import * as DialogPrimitive from "@radix-ui/react-dialog";
 import { ChevronLeft, ChevronRight, Info, OctagonAlert, X } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { Btn } from "@/components/browse/primitives";
-import { datesBetween, fmtDay, fmtSpan, isoOf, minStart, weekday } from "./bookingFlow";
-import { AvailabilityBadge } from "./bookingUi";
+import { datesBetween, fmtDay, fmtSpan, isoOf, minStart, weekday, type DraftPick, type SlotGroup } from "./bookingFlow";
+import { fullOnLabel, isDateFull, monthsBetween, useAvailability } from "./availability";
+import { AvailabilityBadge, Badge } from "./bookingUi";
 
 const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
@@ -21,10 +22,11 @@ function monthCells(year: number, month: number): (string | null)[] {
 
 /**
  * The "Booking dates" picker. Days before the notice cutoff and weekdays the screen doesn't play
- * are struck through. Tapping a day that's too soon says why, and Apply stays off until the start
+ * are struck through. Full dates are marked but can still be picked: fewer plays a day may fit,
+ * and the price check says so. Tapping a day that's too soon says why, and Apply stays off until the start
  * moves to the earliest allowed day.
  */
-export function DatesDialog({ open, onOpenChange, title, start, end, openDays, campaignDates, onApply }: {
+export function DatesDialog({ open, onOpenChange, title, start, end, openDays, campaignDates, spaceId, screenId, groups, picks, adSeconds, onApply }: {
   open: boolean;
   onOpenChange: (o: boolean) => void;
   title: string;
@@ -33,6 +35,12 @@ export function DatesDialog({ open, onOpenChange, title, start, end, openDays, c
   /** Weekdays (1 = Monday) the screen has time slots on. */
   openDays: Set<number>;
   campaignDates: { start: string; end: string } | null;
+  spaceId: number;
+  screenId: number;
+  groups: SlotGroup[];
+  /** The time slots picked so far; they decide which dates are full. */
+  picks: DraftPick[];
+  adSeconds: number;
   onApply: (start: string, end: string) => void;
 }) {
   const earliest = minStart();
@@ -63,12 +71,18 @@ export function DatesDialog({ open, onOpenChange, title, start, end, openDays, c
     const m = v.m + by;
     return { y: v.y + Math.floor(m / 12), m: ((m % 12) + 12) % 12 };
   });
-  const canPrev = `${view.y}-${String(view.m + 1).padStart(2, "0")}` > earliest.slice(0, 7);
+  const viewMonth = `${view.y}-${String(view.m + 1).padStart(2, "0")}`;
+  const canPrev = viewMonth > earliest.slice(0, 7);
 
   const cells = monthCells(view.y, view.m);
   const valid = !!from && !!rangeEnd && from >= earliest;
   const allDates = from && rangeEnd ? datesBetween(from, rangeEnd) : [];
   const open_ = allDates.filter(d => openDays.has(weekday(d))).length;
+
+  const months = [...new Set([viewMonth, ...(valid ? monthsBetween(from!, rangeEnd!) : [])])];
+  const { room, loading, failed } = useAvailability(spaceId, screenId, months, open);
+  const isFull = (d: string) => d >= earliest && isDateFull(room, groups, picks, adSeconds, d);
+  const fullLabel = fullOnLabel(allDates.filter(isFull));
 
   const resetToCampaign = () => {
     if (!campaignDates) return;
@@ -126,6 +140,7 @@ export function DatesDialog({ open, onOpenChange, title, start, end, openDays, c
                 if (!d) return <span key={i} />;
                 const soon = d < earliest;
                 const closed = !openDays.has(weekday(d));
+                const full = !closed && isFull(d);
                 const isStart = d === from;
                 const isEnd = !!to && d === to;
                 const inside = !!from && !!rangeEnd && d > from && d < rangeEnd;
@@ -142,16 +157,18 @@ export function DatesDialog({ open, onOpenChange, title, start, end, openDays, c
                     {isStart && !bad && rangeEnd && rangeEnd !== from && col !== 6 && <span aria-hidden className="absolute inset-y-0 left-1/2 right-0 bg-[#f2f5ff]" />}
                     {isEnd && from !== to && col !== 0 && <span aria-hidden className="absolute inset-y-0 left-0 right-1/2 bg-[#f2f5ff]" />}
                     <button type="button" onClick={() => pick(d)}
-                      aria-label={`${fmtDay(d)}${soon ? ", too soon" : closed ? ", the screen doesn't play this day" : ""}`}
+                      aria-label={`${fmtDay(d)}${soon ? ", too soon" : closed ? ", the screen doesn't play this day" : full ? ", full" : ""}`}
                       aria-pressed={isStart || isEnd || inside}
                       className={cn(
-                        "relative mx-auto grid h-11 w-11 max-w-full place-items-center rounded-full text-sm leading-5 tabular-nums",
+                        "relative mx-auto grid h-11 w-11 max-w-full place-content-center place-items-center rounded-full text-sm leading-5 tabular-nums",
                         "focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#3a47c2]",
                         (soon || closed) && !isStart && !isEnd && "text-[#8f929d] line-through",
+                        full && !isStart && !isEnd && "bg-[#fef4e8] text-[#7c5003]",
                         (isStart || isEnd) && !bad && "bg-[#3a47c2] font-medium text-white no-underline",
                         bad && "text-[#aa0f16] no-underline outline outline-2 -outline-offset-2 outline-[#c92324]",
                       )}>
                       {Number(d.slice(8))}
+                      {full && <span className="-mt-0.5 text-xs font-medium leading-3">Full</span>}
                     </button>
                   </div>
                 );
@@ -159,10 +176,12 @@ export function DatesDialog({ open, onOpenChange, title, start, end, openDays, c
             </div>
           </div>
 
-          <div className="flex flex-wrap gap-4 text-xs leading-4 text-[#4a4d56]">
+          <div className="flex flex-wrap gap-x-4 gap-y-2 text-xs leading-4 text-[#4a4d56]">
             <span className="inline-flex items-center gap-2"><i className="h-4 w-4 rounded-full bg-[#3a47c2]" />Start and end</span>
             <span className="inline-flex items-center gap-2"><i className="h-4 w-4 rounded-full bg-[#f2f5ff]" />Your dates</span>
             <span className="inline-flex items-center gap-2"><i className="h-4 w-4 rounded-full shadow-[inset_0_0_0_1px_#d2d4d9]" />Closed or too soon</span>
+            <span className="inline-flex items-center gap-2"><i className="h-4 w-4 rounded-full bg-[#fef4e8]" />{loading ? "Full (checking…)" : "Full"}</span>
+            {failed && <span role="status" className="w-full">We couldn't check which dates are full. We'll check your dates again when we price the request.</span>}
           </div>
 
           <hr className="m-0 border-0 border-t border-[#e3e5ea]" />
@@ -172,7 +191,7 @@ export function DatesDialog({ open, onOpenChange, title, start, end, openDays, c
               <span className="text-base font-semibold leading-6">
                 {from ? fmtSpan(from, rangeEnd ?? from) : "Pick a start day"}
               </span>
-              {valid && <AvailabilityBadge open={open_} total={allDates.length} />}
+              {valid && (fullLabel ? <Badge tone="warning">{fullLabel}</Badge> : <AvailabilityBadge open={open_} total={allDates.length} />)}
             </div>
             <div className="flex flex-wrap justify-end gap-3">
               {campaignDates && <Btn onClick={resetToCampaign}>Reset to campaign dates</Btn>}

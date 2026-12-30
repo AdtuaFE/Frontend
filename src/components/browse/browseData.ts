@@ -7,6 +7,7 @@
 
 import { useQueries } from "@tanstack/react-query";
 import { api } from "@/lib/api";
+import { roundCents } from "@/lib/money";
 
 export type Space = {
   id: number;
@@ -115,7 +116,7 @@ export function fmtDistance(km: number): string {
 }
 
 export function fmtPrice(n: number): string {
-  return n.toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  return roundCents(n).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 });
 }
 
 /** A per-play price: cents when it's a cent or more, otherwise two significant digits ($0.0075). */

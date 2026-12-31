@@ -7,8 +7,10 @@ import { useAuth } from "@/context/AuthContext";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { ProfileModal } from "@/components/ProfileModal";
+import { useActionItems } from "@/lib/actions";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { getPlanState, isPaid } from "@/lib/plans";
+import { useBilling } from "@/lib/billing";
 import { userRoles } from "@/lib/roles";
 import logo from "@/assets/adtua-logo.svg";
 
@@ -65,16 +67,23 @@ export function AppLayout({
   // Plan state comes from localStorage; read it once per user, not on every re-render
   // (the controlled search input re-renders this on each keystroke).
   const userId = user?.id;
+  // The broadcaster plan comes from real billing; the advertiser plan is still the local placeholder.
+  const { data: billing } = useBilling(isBroadcaster);
+  const broadcasterPaid = billing?.plan === "premium";
   const paidByRole = useMemo(
     () => userId == null
       ? []
-      : [isAdvertiser && "advertiser", isBroadcaster && "broadcaster"]
-          .filter((r): r is "advertiser" | "broadcaster" => !!r)
-          .map(r => isPaid(getPlanState(userId, r).tier)),
-    [userId, isAdvertiser, isBroadcaster],
+      : [
+          ...(isAdvertiser ? [isPaid(getPlanState(userId, "advertiser").tier)] : []),
+          ...(isBroadcaster ? [broadcasterPaid] : []),
+        ],
+    [userId, isAdvertiser, isBroadcaster, broadcasterPaid],
   );
   const hasAnyPaid = paidByRole.some(Boolean);
   const hasUnpaidRole = paidByRole.some(p => !p);
+  // How many things need this user: shown on the Dashboard nav item (same query as the dashboard list).
+  const { data: actions } = useActionItems(!!user);
+  const actionCount = actions?.count ?? 0;
 
   const initials =
     [user?.first_name?.[0], user?.last_name?.[0]].filter(Boolean).join("").toUpperCase() || "U";
@@ -98,7 +107,7 @@ export function AppLayout({
         onClick={() => item.to && navigate(item.to)}
         disabled={!item.to}
         title={collapsed ? item.label : undefined}
-        className={`w-full flex items-center gap-2.5 py-2 rounded-lg text-sm transition-colors ${
+        className={`relative w-full flex items-center gap-2.5 py-2 rounded-lg text-sm transition-colors ${
           collapsed ? "justify-center px-0" : indent ? "pl-9 pr-3" : "px-3"
         } ${
           active
@@ -107,6 +116,15 @@ export function AppLayout({
         }`}>
         <Icon className="h-[18px] w-[18px] shrink-0" />
         {!collapsed && <span className="whitespace-nowrap">{item.label}</span>}
+        {item.key === "home" && actionCount > 0 && (
+          <>
+            {collapsed
+              ? <span aria-hidden className="absolute right-2 top-1.5 h-2 w-2 rounded-full bg-[#3a47c2]" />
+              : <span aria-hidden className="ml-auto rounded-full bg-[#3a47c2] px-1.5 text-xs font-medium leading-5 text-white tabular-nums">{actionCount}</span>}
+            {/* Collapsed buttons have no visible label, so this text carries the name too. */}
+            <span className="sr-only">{`${collapsed ? item.label : ""}, ${actionCount} need${actionCount === 1 ? "s" : ""} your action`}</span>
+          </>
+        )}
       </button>
     );
   };

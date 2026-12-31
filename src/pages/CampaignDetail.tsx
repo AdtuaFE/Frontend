@@ -13,7 +13,9 @@ import { EditCampaignModal, type CampaignFields } from "@/components/EditCampaig
 import { SubmitOfferModal } from "@/components/SubmitOfferModal";
 import { useAuth } from "@/context/AuthContext";
 import { api } from "@/lib/api";
+import { refreshActionItems } from "@/lib/actions";
 import { fmt } from "@/lib/utils";
+import { fmtPrice } from "@/components/browse/browseData";
 import { toast } from "sonner";
 
 type Campaign = CampaignFields & {
@@ -83,13 +85,13 @@ function OfferSpaceList({ spaces }: { spaces: OfferSpace[] }) {
       {spaces.map((s, i) => (
         <div key={i} className="flex items-center justify-between text-sm">
           <span className="text-foreground">{s.space_name ?? `Space #${s.space_id}`}</span>
-          <span className="font-medium">${s.proposed_price.toLocaleString()}</span>
+          <span className="font-medium">{fmtPrice(s.proposed_price)}</span>
         </div>
       ))}
       {spaces.length > 1 && (
         <div className="flex items-center justify-between text-sm border-t pt-1.5 mt-1.5">
           <span className="text-muted-foreground">Total</span>
-          <span className="font-semibold">${total.toLocaleString()}</span>
+          <span className="font-semibold">{fmtPrice(total)}</span>
         </div>
       )}
     </div>
@@ -126,14 +128,17 @@ const CampaignDetail = () => {
   const showAdvertiserView = isOwner;
   const showBroadcasterView = isBroadcaster && !isOwner;
 
-  const invalidateOffers = () =>
-    queryClient.invalidateQueries({ queryKey: ["campaign-offers", Number(id)] });
+  const invalidateOffers = () => {
+    refreshActionItems(queryClient);
+    return queryClient.invalidateQueries({ queryKey: ["campaign-offers", Number(id)] });
+  };
 
   const handleStatusChange = async (newStatus: string) => {
     if (!campaign) return;
     setStatusLoading(true);
     try {
       await api.patch(`/api/campaigns/${campaign.id}/status`, { status: newStatus });
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["campaign", campaign.id] });
       await queryClient.invalidateQueries({ queryKey: ["campaigns"] });
       toast.success(`Campaign ${newStatus}`);
@@ -148,6 +153,7 @@ const CampaignDetail = () => {
     if (!campaign) return;
     try {
       await api.delete(`/api/campaigns/${campaign.id}`);
+      refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["campaigns"] });
       toast.success("Campaign deleted");
       navigate("/dashboard");

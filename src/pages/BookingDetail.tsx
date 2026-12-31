@@ -21,11 +21,12 @@ import { fmtMoney } from "@/components/campaigns/campaignData";
 import { fmtPrice } from "@/components/browse/browseData";
 import { pausedSlots } from "@/components/booking/heldNote";
 import { useAuth } from "@/context/AuthContext";
-import { api, ApiError } from "@/lib/api";
+import { api } from "@/lib/api";
 import { refreshActionItems } from "@/lib/actions";
 import { spotsFor } from "@/lib/creative";
 import { toast } from "sonner";
 import { AdvertiserBookingView } from "@/components/booking/AdvertiserBookingView";
+import { afterDecline } from "@/components/booking/bookingStatus";
 import { cardCn } from "@/components/booking/bookingUi";
 import { approvalCompletesBooking, missingActiveAd } from "@/components/booking/missingAd";
 
@@ -150,6 +151,7 @@ function StarRating({ value, onChange }: { value: number; onChange: (v: number) 
         <button
           key={n}
           type="button"
+          aria-label={`${n} star${n === 1 ? "" : "s"}`}
           onClick={() => onChange(n)}
           onMouseEnter={() => setHover(n)}
           onMouseLeave={() => setHover(0)}
@@ -298,8 +300,7 @@ const BookingDetail = () => {
     queryFn: () => api.get<Campaign>(`/api/campaigns/${booking!.campaign_id}`),
     enabled: !!booking,
     // An owner gets 404 here while the campaign is paused (only public, active campaigns are shown to
-    // them). Retrying a 4xx would only delay the page; network and server errors still retry.
-    retry: (count, err) => !(err instanceof ApiError && err.status < 500) && count < 3,
+    // them); the page shows without it.
   });
 
   const { data: space } = useQuery<Space>({
@@ -384,7 +385,8 @@ const BookingDetail = () => {
       refreshActionItems(queryClient);
       await queryClient.invalidateQueries({ queryKey: ["booking", booking.id] });
       await queryClient.invalidateQueries({ queryKey: ["broadcaster-bookings"] });
-      toast.success(pendingStatusAction === "accepted" ? "Booking accepted" : "Booking rejected");
+      toast.success(pendingStatusAction === "accepted" ? "Booking accepted" : "Booking rejected",
+        pendingStatusAction === "rejected" ? { description: afterDecline("The advertiser") } : undefined);
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "Action failed");
     } finally {
@@ -1131,7 +1133,7 @@ const BookingDetail = () => {
             <AlertDialogDescription>
               {pendingStatusAction === "accepted"
                 ? "The advertiser will be notified that their booking has been accepted."
-                : "The advertiser will be notified that their booking was not accepted."}
+                : `Nothing plays on your screen. ${afterDecline("The advertiser")}`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>

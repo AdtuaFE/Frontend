@@ -8,8 +8,8 @@ import { refreshActionItems } from "@/lib/actions";
 import { cn } from "@/lib/utils";
 import { fmtPrice } from "@/components/browse/browseData";
 import { Btn, CheckMark } from "@/components/browse/primitives";
-import { daysIn, daysLabel, fmtDay, timeLabel } from "./bookingFlow";
-import { answerDeadline, hoursLeftLabel } from "./bookingStatus";
+import { daysIn, daysLabel, fmtDay, fmtSpan, timeLabel } from "./bookingFlow";
+import { afterDecline, answerDeadline, hoursLeftLabel } from "./bookingStatus";
 import { Callout, KeyValues } from "./bookingUi";
 import type { ViewBooking, ViewBookingSlot, ViewSlot } from "./AdvertiserBookingView";
 
@@ -86,7 +86,7 @@ export function OfferSheet({ booking, advertiser, place, slot, onClose }: {
     try {
       if (approved.length === 0) {
         await api.patch(`/api/bookings/${booking.id}/status`, { status: "rejected" });
-        toast.success("Request declined", { description: `${advertiser} gets ${fmtPrice(Number(booking.total_price) || 0)} back.` });
+        toast.success("Request declined", { description: afterDecline(advertiser) });
       } else {
         for (const g of groups) {
           const decision = ticked.has(g.key) ? "approved" : "rejected";
@@ -150,7 +150,7 @@ export function OfferSheet({ booking, advertiser, place, slot, onClose }: {
               </section>
 
               <section className="flex flex-col gap-3 border-t border-[#f1f2f7] p-6">
-                <h3 className="m-0 text-base font-semibold leading-6">{place.screen ? `${place.screen}, ` : ""}{fmtDay(start)} to {fmtDay(end)}</h3>
+                <h3 className="m-0 text-base font-semibold leading-6">{place.screen ? `${place.screen}, ` : ""}{fmtSpan(start, end)}</h3>
                 {groups.length > 1 && <span className="text-sm leading-5 text-[#656972]">Untick a time slot to approve the rest</span>}
                 {groups.map(g => {
                   const on = ticked.has(g.key);
@@ -195,9 +195,9 @@ export function OfferSheet({ booking, advertiser, place, slot, onClose }: {
           ) : (
             <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-6">
               <p className="m-0 text-sm leading-5">
-                Decline the whole request? {advertiser} gets {fmtPrice(Number(booking.total_price) || 0)} back and nothing plays on your screen.
+                Decline the whole request? Nothing plays on your screen. {afterDecline(advertiser)}
               </p>
-              <KeyValues rows={[["Screen", place.screen || place.name], ["Dates", `${fmtDay(start)} to ${fmtDay(end)}`], ["Booking total", fmtPrice(Number(booking.total_price) || 0)]]} />
+              <KeyValues rows={[["Screen", place.screen || place.name], ["Dates", fmtSpan(start, end)], ["Booking total", fmtPrice(Number(booking.total_price) || 0)]]} />
             </div>
           )}
 

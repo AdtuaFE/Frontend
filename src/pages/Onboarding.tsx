@@ -108,7 +108,7 @@ const Onboarding = () => {
           {showBanner && (
             <div className="flex items-center gap-3 text-sm text-muted-foreground">
               <span>You can change your selections anytime from Account Settings.</span>
-              <button onClick={() => setShowBanner(false)} className="text-muted-foreground hover:text-foreground">
+              <button aria-label="Dismiss" onClick={() => setShowBanner(false)} className="text-muted-foreground hover:text-foreground">
                 <X className="h-4 w-4" />
               </button>
             </div>

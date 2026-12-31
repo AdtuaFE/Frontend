@@ -855,7 +855,7 @@ const SpaceDetail = () => {
                               <div className="flex items-center gap-1.5 shrink-0">
                                 {isEditingCard ? (
                                   <>
-                                    <Button size="sm" variant="outline" disabled={slotSaving}
+                                    <Button size="sm" variant="outline" disabled={slotSaving} aria-label="Cancel editing"
                                       onClick={() => setEditingTarget(null)}>
                                       <X className="h-3.5 w-3.5" />
                                     </Button>
@@ -978,7 +978,7 @@ const SpaceDetail = () => {
                                       <div className="flex items-center gap-1 shrink-0">
                                         {isEditingDay ? (
                                           <>
-                                            <Button size="sm" variant="outline" disabled={slotSaving}
+                                            <Button size="sm" variant="outline" disabled={slotSaving} aria-label="Cancel editing"
                                               onClick={() => setEditingTarget(null)}>
                                               <X className="h-3 w-3" />
                                             </Button>

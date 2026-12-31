@@ -20,6 +20,8 @@ describe("dates", () => {
 
   it("formats ranges with and without the year", () => {
     expect(fmtRange("2026-10-06", "2026-11-02")).toBe("Oct 6 to Nov 2");
+    expect(fmtRange("2027-01-05", "2027-01-05")).toBe("Jan 5");
+    expect(fmtRange("2027-01-05", "2027-01-05", true)).toBe("Jan 5, 2027");
     expect(fmtRange("2026-11-20", "2026-12-24", true)).toBe("Nov 20 to Dec 24, 2026");
     expect(fmtRange("2026-12-20", "2027-01-05", true)).toBe("Dec 20, 2026 to Jan 5, 2027");
   });

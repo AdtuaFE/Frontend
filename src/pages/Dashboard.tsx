@@ -7,6 +7,8 @@ import { useQuery } from "@tanstack/react-query";
 import { api } from "@/lib/api";
 import { fmt } from "@/lib/utils";
 import { fmtPrice } from "@/components/browse/browseData";
+import { fmtMoney, fmtRange } from "@/components/campaigns/campaignData";
+import { useSpaceNames } from "@/components/booking/useSpaceNames";
 import { useAuth } from "@/context/AuthContext";
 import { loadWizardData } from "@/pages/Onboarding";
 import { AppLayout } from "@/components/AppLayout";
@@ -120,7 +122,7 @@ function SpaceDetailPanel({ space, isOwn, isAdvertiser, onClose, onBook }: {
           <h3 className="font-semibold text-sm leading-snug truncate">{space.name}</h3>
           <p className="text-xs text-muted-foreground mt-0.5">{fmt(space.space_type)}</p>
         </div>
-        <button onClick={onClose} className="ml-2 shrink-0 p-1 rounded hover:bg-accent transition-colors">
+        <button onClick={onClose} aria-label="Close" className="ml-2 shrink-0 p-1 rounded hover:bg-accent transition-colors">
           <X className="h-4 w-4 text-muted-foreground" />
         </button>
       </div>
@@ -292,6 +294,7 @@ function ListView({
   onAddSpace: () => void;
   onAddCampaign: () => void;
 }) {
+  const spaceName = useSpaceNames(broadcasterBookings.map(b => b.space_id));
   const navigate = useNavigate();
 
   return (
@@ -387,14 +390,14 @@ function ListView({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <p className="text-xs text-muted-foreground">Booking #{b.id}</p>
-                      <h3 className="font-semibold text-sm mt-0.5">{b.space_name ?? `Space #${b.space_id}`}</h3>
+                      <h3 className="font-semibold text-sm mt-0.5">{b.space_name ?? spaceName(b.space_id)}</h3>
                       {b.campaign_name && <p className="text-xs text-muted-foreground mt-0.5">{b.campaign_name}</p>}
                     </div>
                     <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium capitalize ${STATUS_COLORS[b.status] ?? 'bg-muted text-muted-foreground'}`}>
                       {b.status}
                     </span>
                   </div>
-                  <p className="mt-3 text-xs text-muted-foreground">{b.start_date} – {b.end_date}</p>
+                  <p className="mt-3 text-xs text-muted-foreground">{fmtRange(b.start_date, b.end_date)}</p>
                 </CardContent>
               </Card>
             ))}
@@ -462,7 +465,7 @@ function ListView({
                     </div>
                     {c.total_budget != null && (
                       <p className="mt-3 text-sm text-muted-foreground">
-                        Budget: <span className="font-medium text-foreground">${c.total_budget.toLocaleString()}</span>
+                        Budget: <span className="font-medium text-foreground">{fmtMoney(Number(c.total_budget))}</span>
                       </p>
                     )}
                   </CardContent>
@@ -504,7 +507,7 @@ function ListView({
                         {b.status}
                       </span>
                     </div>
-                    <p className="mt-3 text-xs text-muted-foreground">{b.start_date} – {b.end_date}</p>
+                    <p className="mt-3 text-xs text-muted-foreground">{fmtRange(b.start_date, b.end_date)}</p>
                     {b.total_price != null && (
                       <p className="mt-1 text-xs text-muted-foreground">
                         Total: <span className="font-medium text-foreground">{fmtPrice(b.total_price)}</span>

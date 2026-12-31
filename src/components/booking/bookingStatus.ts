@@ -99,3 +99,9 @@ export function hoursLeftLabel(createdAt: string, now = Date.now()): { text: str
     tone: h > 24 ? "neutral" : h > 12 ? "warning" : "danger",
   };
 }
+
+/**
+ * What the owner is told when they decline. The money stays on hold: the advertiser can move the
+ * request or drop it, and gets it back when they drop it or the answer window closes.
+ */
+export const afterDecline = (advertiser: string) => `${advertiser} can pick another time slot or take the money back.`;

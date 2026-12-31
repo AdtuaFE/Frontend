@@ -7,7 +7,7 @@ import { cn } from "@/lib/utils";
 import { fmtPlay, miToKm } from "./browseData";
 import { Btn } from "./primitives";
 
-export type MapPin = { id: number; lat: number; lng: number; price: number | null };
+export type MapPin = { id: number; lat: number; lng: number; price: number };
 
 const pinIcon = (label: string, state: "idle" | "hover" | "on") =>
   L.divIcon({
@@ -26,28 +26,34 @@ const hereIcon = L.divIcon({
 });
 
 /** Fits the view to the results whenever a new search comes back. */
-function FitToResults({ pins, center, radiusMi, searchKey, fitting }: {
+function FitToResults({ pins, pinsReady, center, radiusMi, searchKey, fitting, movedIn }: {
   pins: MapPin[];
+  pinsReady: boolean;
   center: { lat: number; lng: number } | null;
   radiusMi: number | null;
   searchKey: string;
   fitting: React.MutableRefObject<boolean>;
+  /** The search during which the person last moved the map themselves. */
+  movedIn: React.MutableRefObject<string | null>;
 }) {
   const map = useMap();
   const last = useRef<string | null>(null);
   useEffect(() => {
     if (last.current === searchKey) return;
+    // They moved the map while prices were loading: leave the view where they put it.
+    if (movedIn.current === searchKey) { last.current = searchKey; return; }
+    const area = center && radiusMi;
+    if (!area && !(pinsReady && pins.length)) return;
+    last.current = searchKey;
+    movedIn.current = null;
     fitting.current = true;
     map.once("moveend", () => { setTimeout(() => { fitting.current = false; }, 0); });
-    if (center && radiusMi) {
+    if (area) {
       map.fitBounds(L.latLng(center.lat, center.lng).toBounds(miToKm(radiusMi) * 2000), { padding: [24, 24] });
-      last.current = searchKey;
-    } else if (pins.length) {
+    } else {
       map.fitBounds(L.latLngBounds(pins.map(p => [p.lat, p.lng])), { padding: [48, 48], maxZoom: 14 });
-      last.current = searchKey;
     }
-    else fitting.current = false;
-  }, [map, pins, center, radiusMi, searchKey, fitting]);
+  }, [map, pins, pinsReady, center, radiusMi, searchKey, fitting, movedIn]);
   return null;
 }
 
@@ -125,10 +131,12 @@ function AreaReader({ readRef }: { readRef: React.MutableRefObject<(() => { lat:
  * floats under the picked pin, expand/list toggle, zoom, and "Search this area" after a pan.
  */
 export function BrowseMap({
-  pins, selectedId, hoveredId, onSelect, center, radiusMi, searchKey, expanded, onToggleExpand,
+  pins, pinsReady, selectedId, hoveredId, onSelect, center, radiusMi, searchKey, expanded, onToggleExpand,
   onSearchArea, renderCard, loading, className,
 }: {
   pins: MapPin[];
+  /** False while prices are still loading, so the view is fitted once, to every pin. */
+  pinsReady: boolean;
   selectedId: number | null;
   hoveredId: number | null;
   onSelect: (id: number | null) => void;
@@ -147,6 +155,7 @@ export function BrowseMap({
   const [attempt, setAttempt] = useState(0);
   const tiles = useRef({ ok: 0, err: 0 });
   const fitting = useRef(false);
+  const movedIn = useRef<string | null>(null);
   const readArea = useRef<(() => { lat: number; lng: number; radiusMi: number }) | null>(null);
 
   useEffect(() => { setMoved(false); }, [searchKey]);
@@ -155,7 +164,7 @@ export function BrowseMap({
     const m = new Map<number, L.DivIcon>();
     for (const p of pins) {
       const state = p.id === selectedId ? "on" : p.id === hoveredId ? "hover" : "idle";
-      m.set(p.id, pinIcon(p.price != null ? fmtPlay(p.price) : "—", state));
+      m.set(p.id, pinIcon(fmtPlay(p.price), state));
     }
     return m;
   }, [pins, selectedId, hoveredId]);
@@ -193,8 +202,8 @@ export function BrowseMap({
             },
           }}
         />
-        <FitToResults pins={pins} center={center} radiusMi={radiusMi} searchKey={searchKey} fitting={fitting} />
-        <MapWatcher onMoved={() => setMoved(true)} onBackgroundClick={() => onSelect(null)} fitting={fitting} />
+        <FitToResults pins={pins} pinsReady={pinsReady} center={center} radiusMi={radiusMi} searchKey={searchKey} fitting={fitting} movedIn={movedIn} />
+        <MapWatcher onMoved={() => { movedIn.current = searchKey; setMoved(true); }} onBackgroundClick={() => onSelect(null)} fitting={fitting} />
         <AreaReader readRef={readArea} />
         {center && radiusMi && (
           <Circle center={[center.lat, center.lng]} radius={miToKm(radiusMi) * 1000} interactive={false}

@@ -135,9 +135,13 @@ const Browse = () => {
     return `/spaces/${s.id}${qs.toString() ? `?${qs}` : ""}`;
   };
 
-  const pins: MapPin[] = results
-    .filter(s => s.geo_lat != null && s.geo_lng != null)
-    .map(s => ({ id: s.id, lat: s.geo_lat!, lng: s.geo_lng!, price: extras.get(s.id)?.fromPrice ?? null }));
+  // Only spaces with a price get a pin: without one there is nothing to book yet.
+  const pins: MapPin[] = results.flatMap(s => {
+    const price = extras.get(s.id)?.fromPrice;
+    return s.geo_lat != null && s.geo_lng != null && price != null
+      ? [{ id: s.id, lat: s.geo_lat, lng: s.geo_lng, price }] : [];
+  });
+  const pinsReady = results.every(s => extras.get(s.id));
 
   const nextDistance = DISTANCES_MI.find(d => d > distanceMi);
   const filtersSet = activeFilterCount(filters);
@@ -205,6 +209,7 @@ const Browse = () => {
     <BrowseMap
       className={className}
       pins={pins}
+      pinsReady={pinsReady}
       loading={loading}
       selectedId={selected}
       hoveredId={hoveredId}

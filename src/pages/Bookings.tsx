@@ -8,7 +8,9 @@ import { userRoles } from "@/lib/roles";
 import { api } from "@/lib/api";
 import { BroadcasterBookings, type BroadcasterBooking } from "@/components/booking/BroadcasterBookings";
 import { openParam, splitBookings } from "@/components/booking/bookingsSplit";
+import { useSpaceNames } from "@/components/booking/useSpaceNames";
 import { fmtPrice } from "@/components/browse/browseData";
+import { fmtRange } from "@/components/campaigns/campaignData";
 
 type Booking = {
   id: number;
@@ -55,6 +57,7 @@ const Bookings = () => {
   // Having both roles doesn't change who owns a screen: requests on your screens get the owner view.
   const { owner, mine, selfIds } = splitBookings(bookings, user?.id, { isAdvertiser, isBroadcaster }, myCampaigns.map(c => c.id));
   const advertiserBookings = mine ?? [];
+  const spaceName = useSpaceNames(advertiserBookings.map(b => b.space_id));
 
   // /bookings?open=<id> opens that request (its review sheet when it's waiting on you).
   const [params, setParams] = useSearchParams();
@@ -118,13 +121,13 @@ const Bookings = () => {
                       <div className="flex items-start justify-between gap-2">
                         <div>
                           <p className="text-xs text-muted-foreground">Booking #{b.id}</p>
-                          <p className="text-xs text-muted-foreground mt-0.5">Space #{b.space_id}</p>
+                          <h3 className="font-semibold text-sm mt-0.5">{spaceName(b.space_id)}</h3>
                         </div>
                         <span className={`shrink-0 rounded-full px-2 py-0.5 text-xs font-medium capitalize ${STATUS_COLORS[b.status] ?? 'bg-muted text-muted-foreground'}`}>
                           {b.status}
                         </span>
                       </div>
-                      <p className="mt-3 text-sm text-muted-foreground">{b.start_date} – {b.end_date}</p>
+                      <p className="mt-3 text-sm text-muted-foreground">{fmtRange(b.start_date, b.end_date)}</p>
                       {b.total_price != null && (
                         <p className="mt-1 text-sm text-muted-foreground">
                           Total: <span className="font-medium text-foreground">{fmtPrice(b.total_price)}</span>

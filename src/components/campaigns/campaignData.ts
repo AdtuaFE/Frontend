@@ -81,11 +81,12 @@ export function daysInclusive(start: string, end: string): number {
   return daysFrom(parseDay(start), parseDay(end)) + 1;
 }
 
-/** "Oct 6 to Nov 2", or with the year: "Oct 6 to Nov 2, 2026" (both years when they differ). */
+/** "Oct 6 to Nov 2", or with the year: "Oct 6 to Nov 2, 2026" (both years when they differ). One day is just "Oct 6". */
 export function fmtRange(start: string, end: string, withYear = false): string {
   const a = parseDay(start), b = parseDay(end);
   const day = (d: Date, year: boolean) =>
     d.toLocaleDateString("en-US", { month: "short", day: "numeric", ...(year ? { year: "numeric" } : {}) });
+  if (a.getTime() === b.getTime()) return day(a, withYear);
   if (!withYear) return `${day(a, false)} to ${day(b, false)}`;
   if (a.getFullYear() !== b.getFullYear()) return `${day(a, true)} to ${day(b, true)}`;
   return `${day(a, false)} to ${day(b, true)}`;

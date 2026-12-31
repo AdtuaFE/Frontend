@@ -250,6 +250,7 @@ const SignUp = () => {
                     value={password} onChange={(e) => { setPassword(e.target.value); setSubmitError(""); }}
                     className="h-12 rounded-lg pr-10" required />
                   <button type="button" onClick={() => setShowPassword(!showPassword)}
+                    aria-label={showPassword ? "Hide password" : "Show password"}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                     <EyeIcon visible={showPassword} />
                   </button>
@@ -262,6 +263,7 @@ const SignUp = () => {
                     value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}
                     className="h-12 rounded-lg pr-10" required />
                   <button type="button" onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                    aria-label={showConfirmPassword ? "Hide repeated password" : "Show repeated password"}
                     className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
                     <EyeIcon visible={showConfirmPassword} />
                   </button>

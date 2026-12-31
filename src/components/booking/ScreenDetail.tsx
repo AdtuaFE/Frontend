@@ -141,7 +141,7 @@ function LocationMap({ lat, lng, name }: { lat: number; lng: number; name: strin
   // The name is escaped: divIcon takes HTML.
   const icon = useMemo(() => L.divIcon({
     className: "",
-    html: `<span class="adtua-pin adtua-pin--on">${name.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)}</span>`,
+    html: `<span class="adtua-pin">${name.replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`)}</span>`,
     iconSize: null as unknown as L.PointExpression,
     iconAnchor: [0, 14],
   }), [name]);
@@ -150,7 +150,7 @@ function LocationMap({ lat, lng, name }: { lat: number; lng: number; name: strin
       <MapContainer center={[lat, lng]} zoom={15} zoomControl={false} scrollWheelZoom={false} className="h-full w-full">
         <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
           attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' />
-        <Marker position={[lat, lng]} icon={icon} keyboard={false} />
+        <Marker position={[lat, lng]} icon={icon} interactive={false} keyboard={false} />
         <MiniMapZoom />
       </MapContainer>
     </div>

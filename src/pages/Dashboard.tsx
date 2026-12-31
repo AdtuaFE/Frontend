@@ -11,7 +11,6 @@ import { useAuth } from "@/context/AuthContext";
 import { loadWizardData } from "@/pages/Onboarding";
 import { AppLayout } from "@/components/AppLayout";
 import { BusinessProfileModal } from "@/components/BusinessProfileModal";
-import { CreateBookingModal, type SpaceInfo } from "@/components/CreateBookingModal";
 import { SpaceMap, type MapSpace } from "@/components/SpaceMap";
 import { WelcomeScreen } from "@/components/WelcomeScreen";
 import { NeedsYourAction } from "@/components/NeedsYourAction";
@@ -105,12 +104,11 @@ const OFFER_COLORS: Record<string, string> = {
 
 // ─── Detail panel (map click) ─────────────────────────────────────────────────
 
-function SpaceDetailPanel({ space, isOwn, isAdvertiser, onClose, onBook }: {
+function SpaceDetailPanel({ space, isOwn, isAdvertiser, onClose }: {
   space: BrowseSpace;
   isOwn: boolean;
   isAdvertiser: boolean;
   onClose: () => void;
-  onBook: (info: SpaceInfo) => void;
 }) {
   const navigate = useNavigate();
   return (
@@ -172,13 +170,15 @@ function SpaceDetailPanel({ space, isOwn, isAdvertiser, onClose, onBook }: {
         )}
         {!isOwn && isAdvertiser && (
           <Button className="w-full bg-[#3a47c2] hover:bg-[#2f3a9e] text-white"
-            onClick={() => onBook({ id: space.id, name: space.name, cpm: space.cpm, est_daily_impressions: space.est_daily_impressions })}>
-            Book this space
+            onClick={() => navigate(`/spaces/${space.id}`)}>
+            View and book
           </Button>
         )}
-        <Button variant="outline" className="w-full" onClick={() => navigate(`/spaces/${space.id}`)}>
-          View details
-        </Button>
+        {!isOwn && !isAdvertiser && (
+          <Button variant="outline" className="w-full" onClick={() => navigate(`/spaces/${space.id}`)}>
+            View details
+          </Button>
+        )}
       </div>
     </>
   );
@@ -186,14 +186,13 @@ function SpaceDetailPanel({ space, isOwn, isAdvertiser, onClose, onBook }: {
 
 // ─── Map view ─────────────────────────────────────────────────────────────────
 
-function MapView({ allSpaces, mySpaces, isAdvertiser, isBroadcaster, selectedId, onSelect, onBook }: {
+function MapView({ allSpaces, mySpaces, isAdvertiser, isBroadcaster, selectedId, onSelect }: {
   allSpaces: BrowseSpace[];
   mySpaces: MySpace[];
   isAdvertiser: boolean;
   isBroadcaster: boolean;
   selectedId: number | null;
   onSelect: (id: number) => void;
-  onBook: (info: SpaceInfo) => void;
 }) {
   const mySpaceIds = isBroadcaster ? new Set(mySpaces.map(s => s.id)) : new Set<number>();
 
@@ -255,7 +254,6 @@ function MapView({ allSpaces, mySpaces, isAdvertiser, isBroadcaster, selectedId,
             isOwn={mySpaceIds.has(selectedSpace.id)}
             isAdvertiser={isAdvertiser}
             onClose={() => onSelect(selectedId!)}
-            onBook={onBook}
           />
         </div>
       )}
@@ -530,7 +528,6 @@ const Dashboard = () => {
   const newSpace = () => navigate("/spaces/new");
   const [bizModalOpen, setBizModalOpen] = useState(false);
   const [bizComplete, setBizComplete] = useState(() => loadWizardData().accountType !== null);
-  const [bookingSpace, setBookingSpace] = useState<SpaceInfo | null>(null);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -629,7 +626,6 @@ const Dashboard = () => {
           isBroadcaster={isBroadcaster}
           selectedId={selectedId}
           onSelect={handleSelect}
-          onBook={setBookingSpace}
         />
       ) : dashboardLoading ? (
         <div className="h-full flex items-center justify-center text-[#9c9c9c]">Loading…</div>
@@ -657,7 +653,6 @@ const Dashboard = () => {
       )}
 
       <BusinessProfileModal open={bizModalOpen} onOpenChange={setBizModalOpen} onComplete={() => setBizComplete(true)} />
-      <CreateBookingModal open={!!bookingSpace} onOpenChange={open => { if (!open) setBookingSpace(null); }} space={bookingSpace} />
     </AppLayout>
   );
 };

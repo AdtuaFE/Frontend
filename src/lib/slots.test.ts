@@ -42,6 +42,17 @@ describe("groupSlotsByCard", () => {
     expect(cards[1].slots.map(s => s.id)).toEqual([4]);
   });
 
+  it("folds older slots without a group id into one card when label and hours match", () => {
+    const cards = groupSlotsByCard([
+      makeSlot({ id: 1, day_of_week: 2 }),
+      makeSlot({ id: 2, day_of_week: 1, total_price: 80 }),
+      makeSlot({ id: 3, day_of_week: 3, end_time: "13:00:00" }),
+      makeSlot({ id: 4, day_of_week: 4, slot_group_id: "g1" }),
+    ]);
+    expect(cards.map(c => [c.groupId, c.slots.map(s => s.id)])).toEqual([[null, [2, 1]], [null, [3]], ["g1", [4]]]);
+    expect(cards[0].varies.price).toBe(true);
+  });
+
   it("flags price divergence without varies.times, and sets varies.times when hours differ", () => {
     const priceDiverged = groupSlotsByCard([
       makeSlot({ id: 1, day_of_week: 1, slot_group_id: "g1", total_price: 50 }),

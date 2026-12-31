@@ -8,6 +8,8 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { api } from "@/lib/api";
 import { fmtPrice } from "@/components/browse/browseData";
+import { groupSchedule, groupSlots, type SlotGroup } from "@/components/booking/bookingFlow";
+import { SHORT_DAYS } from "@/lib/slots";
 import { toast } from "sonner";
 
 type Screen = {
@@ -28,9 +30,6 @@ type Slot = {
   daily_capacity_playbacks: number;
   total_price: number;
 };
-
-const DAY_NAMES = ["", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
-const dayName = (d: number) => DAY_NAMES[d] ?? `Day ${d}`;
 
 type MySpace = {
   id: number;
@@ -56,8 +55,6 @@ type Props = {
   campaignBudget?: number | null;
   onSuccess?: () => void;
 };
-
-const fmtTime = (t: string) => t.slice(0, 5);
 
 export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudget, onSuccess }: Props) {
   const [selected, setSelected] = useState<Record<number, SpaceSelection>>({});
@@ -90,13 +87,13 @@ export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudge
       const slots = slotArrays.flat();
       setScreensMap(prev => ({ ...prev, [spaceId]: screens }));
       setSlotsMap(prev => ({ ...prev, [spaceId]: slots }));
-      // Auto-check single slot
-      if (slots.length === 1) {
+      // With only one time slot to offer, tick it straight away.
+      if (screens.flatMap((_, i) => groupSlots(slotArrays[i])).length === 1) {
         setSelected(prev => {
           if (prev[spaceId] === undefined) return prev;
           const existing = prev[spaceId];
           if (existing.slots.length === 0) {
-            return { ...prev, [spaceId]: { ...existing, slots: [{ slotId: String(slots[0].id), playbacks: "" }] } };
+            return { ...prev, [spaceId]: { ...existing, slots: slots.map(sl => ({ slotId: String(sl.id), playbacks: "" })) } };
           }
           return prev;
         });
@@ -119,25 +116,31 @@ export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudge
     });
   };
 
-  const toggleSlot = (spaceId: number, slotId: string) => {
-    setSelected(prev => {
-      if (!prev[spaceId]) return prev;
-      const existing = prev[spaceId];
-      const isChecked = existing.slots.some(sl => sl.slotId === slotId);
-      const newSlots = isChecked
-        ? existing.slots.filter(sl => sl.slotId !== slotId)
-        : [...existing.slots, { slotId, playbacks: "" }];
-      return { ...prev, [spaceId]: { ...existing, slots: newSlots } };
+  const setSlots = (spaceId: number, change: (slots: SlotEntry[]) => SlotEntry[]) => {
+    setSelected(prev => prev[spaceId] ? { ...prev, [spaceId]: { ...prev[spaceId], slots: change(prev[spaceId].slots) } } : prev);
+  };
+  const idsOf = (g: SlotGroup) => g.slots.map(sl => String(sl.id));
+
+  /** Ticks or unticks a whole time slot, every day of it. */
+  const toggleGroup = (spaceId: number, g: SlotGroup) => {
+    const ids = idsOf(g);
+    setSlots(spaceId, prev => {
+      const rest = prev.filter(sl => !ids.includes(sl.slotId));
+      return rest.length < prev.length ? rest : [...prev, ...ids.map(slotId => ({ slotId, playbacks: "" }))];
     });
   };
 
-  const updateSlotPlaybacks = (spaceId: number, slotId: string, value: string) => {
-    setSelected(prev => {
-      if (!prev[spaceId]) return prev;
-      const existing = prev[spaceId];
-      const newSlots = existing.slots.map(sl => sl.slotId === slotId ? { ...sl, playbacks: value } : sl);
-      return { ...prev, [spaceId]: { ...existing, slots: newSlots } };
-    });
+  /** Adds or removes one day of a ticked time slot; an added day takes the same plays a day. */
+  const toggleDay = (spaceId: number, g: SlotGroup, slotId: string) => {
+    const ids = idsOf(g);
+    setSlots(spaceId, prev => prev.some(sl => sl.slotId === slotId)
+      ? prev.filter(sl => sl.slotId !== slotId)
+      : [...prev, { slotId, playbacks: prev.find(sl => ids.includes(sl.slotId))?.playbacks ?? "" }]);
+  };
+
+  const updateGroupPlaybacks = (spaceId: number, g: SlotGroup, value: string) => {
+    const ids = idsOf(g);
+    setSlots(spaceId, prev => prev.map(sl => ids.includes(sl.slotId) ? { ...sl, playbacks: value } : sl));
   };
 
   const updatePrice = (spaceId: number, value: string) => {
@@ -176,7 +179,14 @@ export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudge
       handleClose();
       onSuccess?.();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Submit failed");
+      // The server names slots by number; say which time slot and day, so the owner knows what to untick.
+      const all = Object.values(slotsMap).flat();
+      toast.error(err instanceof Error
+        ? err.message.replace(/\bSlot (\d+)\b/g, (text, slotId) => {
+          const sl = all.find(x => x.id === Number(slotId));
+          return sl ? `${sl.label} on ${SHORT_DAYS[sl.day_of_week]}` : text;
+        })
+        : "Submit failed");
     } finally {
       setIsSubmitting(false);
     }
@@ -257,60 +267,73 @@ export function SubmitOfferModal({ open, onOpenChange, campaignId, campaignBudge
                                 {(screensMap[s.id] ?? []).map(screen => {
                                   const screenSlots = spaceSlots.filter(sl => sl.screen_id === screen.id);
                                   if (screenSlots.length === 0) return null;
-                                  const screenDays = [1, 2, 3, 4, 5, 6, 7].filter(d => screenSlots.some(sl => sl.day_of_week === d));
                                   const multiScreen = (screensMap[s.id] ?? []).length > 1;
                                   return (
                                     <div key={screen.id} className="space-y-2">
                                       {multiScreen && (
                                         <p className="text-xs font-semibold text-muted-foreground">{screen.label}</p>
                                       )}
-                                      {screenDays.map(day => (
-                                        <div key={day} className="space-y-1.5">
-                                          <p className="text-[11px] font-medium uppercase tracking-wide text-muted-foreground">{dayName(day)}</p>
-                                          {screenSlots
-                                            .filter(sl => sl.day_of_week === day)
-                                            .sort((a, b) => a.start_time.localeCompare(b.start_time))
-                                            .map(slot => {
-                                              const slotChecked = sel.slots.some(sl => sl.slotId === String(slot.id));
-                                              const slotPb = sel.slots.find(sl => sl.slotId === String(slot.id))?.playbacks ?? "";
-                                              return (
-                                                <div key={slot.id}
-                                                  className={`rounded-lg border px-2.5 py-2 transition-colors ${slotChecked ? "border-[#3a47c2] bg-white" : "border-border"}`}>
-                                                  <div className="flex items-start gap-2">
-                                                    <Checkbox
-                                                      id={`slot-${s.id}-${slot.id}`}
-                                                      checked={slotChecked}
-                                                      onCheckedChange={() => toggleSlot(s.id, String(slot.id))}
-                                                      className="mt-0.5 shrink-0 data-[state=checked]:bg-[#3a47c2] data-[state=checked]:border-[#3a47c2]"
-                                                    />
-                                                    <div className="flex-1 min-w-0">
-                                                      <label htmlFor={`slot-${s.id}-${slot.id}`} className="text-xs font-medium cursor-pointer">
-                                                        {slot.label}
-                                                        <span className="ml-1.5 font-normal text-muted-foreground">
-                                                          {fmtTime(slot.start_time)}–{fmtTime(slot.end_time)}
-                                                        </span>
-                                                      </label>
-                                                      {slotChecked && (
-                                                        <div className="mt-1.5 flex items-center gap-2">
-                                                          <span className="text-xs text-muted-foreground shrink-0">Max daily plays</span>
-                                                          <Input
-                                                            type="number" min="1"
-                                                            max={slot.daily_capacity_playbacks}
-                                                            value={slotPb}
-                                                            onChange={e => updateSlotPlaybacks(s.id, String(slot.id), e.target.value)}
-                                                            placeholder="e.g. 48"
-                                                            className="h-7 w-24 text-xs rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
-                                                          />
-                                                          <span className="text-xs text-muted-foreground">max {slot.daily_capacity_playbacks}</span>
-                                                        </div>
-                                                      )}
+                                      {groupSlots(screenSlots).map(g => {
+                                        const ids = idsOf(g);
+                                        const picked = sel.slots.filter(sl => ids.includes(sl.slotId));
+                                        const checked = picked.length > 0;
+                                        const pickedIds = new Set(picked.map(sl => sl.slotId));
+                                        // One number for every picked day, so the smallest day sets the limit.
+                                        const max = Math.min(...g.slots
+                                          .filter(sl => !checked || pickedIds.has(String(sl.id)))
+                                          .map(sl => sl.daily_capacity_playbacks));
+                                        const boxId = `slot-${s.id}-${g.slots[0].id}`;
+                                        return (
+                                          <div key={g.key}
+                                            className={`rounded-lg border px-2.5 py-2 transition-colors ${checked ? "border-[#3a47c2] bg-white" : "border-border"}`}>
+                                            <div className="flex items-start gap-2">
+                                              <Checkbox
+                                                id={boxId}
+                                                checked={checked}
+                                                onCheckedChange={() => toggleGroup(s.id, g)}
+                                                className="mt-0.5 shrink-0 data-[state=checked]:bg-[#3a47c2] data-[state=checked]:border-[#3a47c2]"
+                                              />
+                                              <div className="flex-1 min-w-0">
+                                                <label htmlFor={boxId} className="block text-xs font-medium cursor-pointer">
+                                                  {g.label}
+                                                  <span className="block font-normal text-muted-foreground">{groupSchedule(g)}</span>
+                                                </label>
+                                                {checked && (
+                                                  <div className="mt-2 space-y-2">
+                                                    {g.slots.length > 1 && (
+                                                      <div role="group" aria-label={`Days for ${g.label}`} className="flex flex-wrap gap-1">
+                                                        {[...g.slots].sort((a, b) => a.day_of_week - b.day_of_week).map(sl => {
+                                                          const on = pickedIds.has(String(sl.id));
+                                                          return (
+                                                            <button key={sl.id} type="button" aria-pressed={on}
+                                                              onClick={() => toggleDay(s.id, g, String(sl.id))}
+                                                              className={`rounded-md border px-2 py-0.5 text-xs font-medium transition-colors ${
+                                                                on ? "border-[#3a47c2] bg-[#f2f5ff] text-[#3a47c2]" : "border-border text-muted-foreground hover:border-[#3a47c2]"}`}>
+                                                              {SHORT_DAYS[sl.day_of_week]}
+                                                            </button>
+                                                          );
+                                                        })}
+                                                      </div>
+                                                    )}
+                                                    <div className="flex items-center gap-2">
+                                                      <label htmlFor={`${boxId}-plays`} className="text-xs text-muted-foreground shrink-0">Max daily plays</label>
+                                                      <Input
+                                                        id={`${boxId}-plays`}
+                                                        type="number" min="1" max={max}
+                                                        value={picked[0].playbacks}
+                                                        onChange={e => updateGroupPlaybacks(s.id, g, e.target.value)}
+                                                        placeholder="e.g. 48"
+                                                        className="h-7 w-24 text-xs rounded-md border-[#d7dce3] shadow-none focus-visible:ring-[#3a47c2]"
+                                                      />
+                                                      <span className="text-xs text-muted-foreground">max {max}</span>
                                                     </div>
                                                   </div>
-                                                </div>
-                                              );
-                                            })}
-                                        </div>
-                                      ))}
+                                                )}
+                                              </div>
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
                                     </div>
                                   );
                                 })}

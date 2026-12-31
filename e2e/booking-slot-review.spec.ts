@@ -27,7 +27,7 @@ test.describe.serial("Per-slot booking review and resolve", () => {
 
     const space = await seedSpace(page, { name: `E2E Slot Review Space ${Date.now()}` });
     const screen = await seedActiveScreen(page, space.id);
-    // Two different days so both are independently selectable in CreateBookingModal and both
+    // Two different days so both are independently selectable on the space page and both
     // occur at least once inside any 7-day booking window.
     await seedSlot(page, space.id, screen.id, 1, { label: "Monday slot" });
     await seedSlot(page, space.id, screen.id, 2, { label: "Tuesday slot" });

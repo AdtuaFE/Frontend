@@ -8,7 +8,8 @@ import { useWalletAvailable } from "@/components/booking/useWalletAvailable";
 import { CampaignButton } from "./CampaignBits";
 import { campaignToast } from "./campaignToast";
 import { fmtMoney, fmtRange, offerHolds, type Booking, type Campaign, type Offer } from "./campaignData";
-import { slotLabel, useBookingPlaces } from "./useBookingPlaces";
+import { useBookingPlaces } from "./useBookingPlaces";
+import { groupByTime, timeGroupSchedule } from "@/components/booking/timeGroups";
 import { useDebounced } from "@/hooks/use-debounced";
 import { spotsFor } from "@/lib/creative";
 import { api } from "@/lib/api";
@@ -66,10 +67,14 @@ export function OfferDialog({ campaign, offer, offers, onClose }: {
   // A longer ad uses more spots per play, so fewer plays fit under each slot's ceiling.
   const spots = spotsFor(creative?.seconds ?? 15);
   const maxPlays = (ceiling: number) => Math.floor(ceiling / spots);
-  const slotRows = holds.flatMap(b => (b.booking_slots ?? []).map(bs => ({ slotId: bs.slot_id, ceiling: bs.daily_playbacks_allocated })));
+  // One plays-a-day number per time slot, sent for each of its days.
+  const groupsOf = (b: Booking) => groupByTime(b.booking_slots ?? [], slot, bs => bs.daily_playbacks_allocated);
   // Untouched slots use their whole ceiling, which is what the offered price assumes.
   const playsFor = (slotId: number, ceiling: number) => plays[slotId] ?? String(maxPlays(ceiling));
-  const requested = slotRows.map(r => ({ slot_id: r.slotId, play_count: Number(playsFor(r.slotId, r.ceiling)) }));
+  const requested = holds.flatMap(groupsOf).flatMap(g => {
+    const play_count = Number(playsFor(g.items[0].slot_id, g.items[0].daily_playbacks_allocated));
+    return g.items.map(bs => ({ slot_id: bs.slot_id, play_count }));
+  });
   const inputsOk = requested.length > 0 && requested.every(r => Number.isInteger(r.play_count) && r.play_count >= 1);
 
   const previewBody = offer && inputsOk
@@ -179,18 +184,19 @@ export function OfferDialog({ campaign, offer, offers, onClose }: {
                     <p className="truncate text-sm font-medium leading-5 text-[#1a1d25]">{p.name}</p>
                     <p className="text-[13px] leading-[18px] text-[#656972]">{p.screen || "Screen"}</p>
                   </div>
-                  {(b.booking_slots ?? []).map(bs => {
-                    const s = slot(bs.slot_id);
+                  {groupsOf(b).map(g => {
+                    const bs = g.items[0];
                     const max = maxPlays(bs.daily_playbacks_allocated);
                     return (
-                      <div key={bs.slot_id} className="flex flex-wrap items-center justify-between gap-2">
+                      <div key={g.key} className="flex flex-wrap items-center justify-between gap-2">
                         <label htmlFor={`offer-plays-${bs.slot_id}`} className="text-sm leading-5 text-[#1a1d25]">
-                          {s ? slotLabel(s) : `Slot ${bs.slot_id}`}
+                          {g.label}
+                          {g.days.length > 0 && <span className="block text-[13px] leading-[18px] text-[#656972]">{timeGroupSchedule(g)}</span>}
                         </label>
                         <span className="flex items-center gap-2">
                           <input id={`offer-plays-${bs.slot_id}`} type="number" min={1} max={max} inputMode="numeric"
                             value={playsFor(bs.slot_id, bs.daily_playbacks_allocated)}
-                            onChange={e => setPlays(prev => ({ ...prev, [bs.slot_id]: e.target.value }))}
+                            onChange={e => setPlays(prev => ({ ...prev, ...Object.fromEntries(g.items.map(i => [i.slot_id, e.target.value])) }))}
                             className={playsInputCn} />
                           <span className="whitespace-nowrap text-[13px] leading-[18px] text-[#656972]">of {max} plays a day</span>
                         </span>

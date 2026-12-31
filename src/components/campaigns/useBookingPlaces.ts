@@ -6,12 +6,6 @@ type Space = { id: number; name: string };
 type Screen = { id: number; label: string };
 export type SlotInfo = { id: number; screen_id: number; label: string; day_of_week: number; start_time: string; end_time: string };
 
-const DAYS = ["", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-/** "Lunch · Mon 11:00–14:00 UTC" */
-export const slotLabel = (s: SlotInfo) =>
-  `${s.label} · ${DAYS[s.day_of_week] ?? ""} ${s.start_time.slice(0, 5)}–${s.end_time.slice(0, 5)} UTC`;
-
 /** Space names, screen labels and slot details for bookings, looked up through each space's screens. */
 export function useBookingPlaces(bookings: Booking[]) {
   const spaceIds = [...new Set(bookings.map(b => b.space_id))];

@@ -2,8 +2,6 @@ import { useNavigate } from "react-router-dom";
 import { MapPin, Monitor, Navigation } from "lucide-react";
 import { fmt } from "@/lib/utils";
 import { Card, CardContent } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import type { SpaceInfo } from "@/components/CreateBookingModal";
 
 // The space card My spaces lists. Browse spaces has its own listing card (components/browse).
 
@@ -25,13 +23,7 @@ export type Space = {
   distance_km?: number;
 };
 
-export function SpaceCard({
-  space,
-  onBook,
-}: {
-  space: Space;
-  onBook?: (info: SpaceInfo) => void;
-}) {
+export function SpaceCard({ space }: { space: Space }) {
   const navigate = useNavigate();
   return (
     <Card className="hover:border-[#3a47c2] transition-colors flex flex-col cursor-pointer"
@@ -77,17 +69,6 @@ export function SpaceCard({
               </span>
             )}
           </div>
-          {onBook && (
-            <Button
-              size="sm"
-              className="shrink-0 bg-[#3a47c2] text-white hover:bg-[#2f3a9e]"
-              onClick={e => {
-                e.stopPropagation();
-                onBook({ id: space.id, name: space.name, cpm: space.cpm, est_daily_impressions: space.est_daily_impressions });
-              }}>
-              Book
-            </Button>
-          )}
         </div>
       </CardContent>
     </Card>

@@ -20,8 +20,8 @@ import { fmtPrice } from "@/components/browse/browseData";
 import { WHOLE_CENTS_ERROR } from "@/lib/money";
 import { toast } from "sonner";
 import { EditSpaceModal } from "@/components/EditSpaceModal";
-import { CreateBookingModal, type SpaceInfo } from "@/components/CreateBookingModal";
 import { ScreenDetail } from "@/components/booking/ScreenDetail";
+import { runOnRows } from "@/components/booking/slotActions";
 import { ScreenPairingCode } from "@/components/ScreenPairingCode";
 import { BuyScreensButton } from "@/components/BuyScreensButton";
 import { BILLING_KEY, useBilling } from "@/lib/billing";
@@ -154,7 +154,6 @@ const SpaceDetail = () => {
   const [editOpen, setEditOpen] = useState(false);
   const [deleteSpaceOpen, setDeleteSpaceOpen] = useState(false);
   const [pendingDeleteImageId, setPendingDeleteImageId] = useState<number | null>(null);
-  const [bookingSpace, setBookingSpace] = useState<SpaceInfo | null>(null);
   const [uploading, setUploading] = useState(false);
   const [imageActioning, setImageActioning] = useState<number | null>(null);
   const [deletingSpace, setDeletingSpace] = useState(false);
@@ -366,10 +365,18 @@ const SpaceDetail = () => {
     const screenId = card.slots[0].screen_id;
     setDeletingSlot(true);
     try {
-      const path = card.groupId
-        ? `/api/spaces/${space.id}/screens/${screenId}/slots/batch/${card.groupId}`
-        : `/api/spaces/${space.id}/screens/${screenId}/slots/${card.slots[0].id}`;
-      await api.delete(path);
+      const base = `/api/spaces/${space.id}/screens/${screenId}/slots`;
+      if (card.groupId) {
+        await api.delete(`${base}/batch/${card.groupId}`);
+      } else {
+        // Older slots have no group to delete at once, so their days go one by one.
+        const { done, failure } = await runOnRows(card.slots.map(s => s.id), slotId => api.delete(`${base}/${slotId}`));
+        if (failure) {
+          await queryClient.invalidateQueries({ queryKey: ["screen-slots", space.id, screenId] });
+          const reason = failure instanceof Error ? failure.message : "Delete failed";
+          throw new Error(done ? `Deleted ${done} of ${card.slots.length} days. ${reason}` : reason);
+        }
+      }
       await queryClient.invalidateQueries({ queryKey: ["screen-slots", space.id, screenId] });
       toast.success(card.slots.length > 1 ? "Slot group deleted" : "Slot deleted");
     } catch (err) {
@@ -531,17 +538,6 @@ const SpaceDetail = () => {
           </div>
 
           <div className="flex items-center gap-2 shrink-0">
-            {isAdvertiser && !isOwner && (
-              <Button
-                size="sm"
-                className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e]"
-                onClick={() => setBookingSpace({
-                  id: space.id, name: space.name, cpm: space.cpm,
-                  est_daily_impressions: space.est_daily_impressions,
-                })}>
-                Book space
-              </Button>
-            )}
             {isOwner && (
               <>
                 <Button size="sm" variant="outline" onClick={() => setEditOpen(true)} className="gap-1.5">
@@ -738,9 +734,8 @@ const SpaceDetail = () => {
                   <div className="space-y-2">
                     {cards.map(card => {
                       const primary = card.slots[0];
-                      const isGroup = card.slots.length > 1 && card.groupId !== null;
+                      const isGroup = card.slots.length > 1;
                       const isEditingGroup =
-                        isGroup &&
                         editingTarget?.type === "group" &&
                         editingTarget.groupId === card.groupId;
                       const isEditingSingle =
@@ -749,7 +744,7 @@ const SpaceDetail = () => {
                         editingTarget.slotId === primary.id;
                       const isEditingCard = isEditingGroup || isEditingSingle;
                       const isExpanded =
-                        isGroup && (card.hasDivergence || !!expandedGroupKeys[card.key]);
+                        isGroup && ((card.groupId !== null && card.hasDivergence) || !!expandedGroupKeys[card.key]);
                       const formComplete = isSlotEditFormComplete(
                         slotEditForm,
                         isEditingGroup ? card.varies : undefined,
@@ -867,11 +862,11 @@ const SpaceDetail = () => {
                                   </>
                                 ) : (
                                   <>
-                                    {isGroup && !card.hasDivergence && (
+                                    {isGroup && (card.groupId === null || !card.hasDivergence) && (
                                       <Button
                                         size="sm"
-                                        variant="ghost"
-                                        className="text-xs text-muted-foreground"
+                                        variant={card.groupId ? "ghost" : "outline"}
+                                        className={card.groupId ? "text-xs text-muted-foreground" : "gap-1.5"}
                                         onClick={() =>
                                           setExpandedGroupKeys(prev => ({
                                             ...prev,
@@ -879,10 +874,11 @@ const SpaceDetail = () => {
                                           }))
                                         }
                                       >
-                                        {isExpanded ? "Hide days" : "Customize days"}
+                                        {!card.groupId && !isExpanded && <Pencil className="h-3.5 w-3.5" />}
+                                        {isExpanded ? "Hide days" : card.groupId ? "Customize days" : "Edit days"}
                                       </Button>
                                     )}
-                                    <Button
+                                    {(!isGroup || card.groupId !== null) && <Button
                                       size="sm"
                                       variant="outline"
                                       onClick={() =>
@@ -893,7 +889,7 @@ const SpaceDetail = () => {
                                       className="gap-1.5"
                                     >
                                       <Pencil className="h-3.5 w-3.5" /> {isGroup ? "Edit all" : "Edit"}
-                                    </Button>
+                                    </Button>}
                                     <Button
                                       size="sm"
                                       variant="outline"
@@ -989,11 +985,19 @@ const SpaceDetail = () => {
                                             </Button>
                                           </>
                                         ) : (
-                                          <Button size="sm" variant="ghost"
-                                            onClick={() => startSlotEdit({ type: "slot", slotId: slot.id }, toSlotEditForm(slot))}
-                                            className="h-7 px-2 text-xs gap-1">
-                                            <Pencil className="h-3 w-3" /> Edit day
-                                          </Button>
+                                          <>
+                                            <Button size="sm" variant="ghost"
+                                              onClick={() => startSlotEdit({ type: "slot", slotId: slot.id }, toSlotEditForm(slot))}
+                                              className="h-7 px-2 text-xs gap-1">
+                                              <Pencil className="h-3 w-3" /> Edit day
+                                            </Button>
+                                            <Button size="sm" variant="ghost" disabled={deletingSlot}
+                                              onClick={() => setPendingDeleteSlot(groupSlotsByCard([{ ...slot, slot_group_id: null }])[0])}
+                                              aria-label={`Delete ${dayName(slot.day_of_week)}`}
+                                              className="h-7 px-2 text-destructive hover:text-destructive">
+                                              <Trash2 className="h-3 w-3" />
+                                            </Button>
+                                          </>
                                         )}
                                       </div>
                                     )}
@@ -1240,12 +1244,6 @@ const SpaceDetail = () => {
       {isOwner && space && (
         <EditSpaceModal open={editOpen} onOpenChange={setEditOpen} space={space} />
       )}
-
-      <CreateBookingModal
-        open={!!bookingSpace}
-        onOpenChange={open => { if (!open) setBookingSpace(null); }}
-        space={bookingSpace}
-      />
 
       {/* Delete space */}
       <AlertDialog open={deleteSpaceOpen} onOpenChange={setDeleteSpaceOpen}>

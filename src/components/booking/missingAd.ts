@@ -14,6 +14,6 @@ const COMMITTED = new Set(["approved", "held"]);
 export const missingActiveAd = (assets: AssetLike[]) =>
   assets.length > 0 && !assets.some(a => a.status === "active");
 
-/** Would approving this slot accept the booking? That's the approval the backend refuses without an ad. */
-export const approvalCompletesBooking = (slots: SlotLike[], slotId: number) =>
-  slots.filter(s => s.slot_id !== slotId && !SEVERED.has(s.status)).every(s => COMMITTED.has(s.status));
+/** Would approving these slots accept the booking? That's the approval the backend refuses without an ad. */
+export const approvalCompletesBooking = (slots: SlotLike[], slotIds: number[]) =>
+  slots.filter(s => !slotIds.includes(s.slot_id) && !SEVERED.has(s.status)).every(s => COMMITTED.has(s.status));

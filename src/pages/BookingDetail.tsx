@@ -28,6 +28,8 @@ import { toast } from "sonner";
 import { AdvertiserBookingView } from "@/components/booking/AdvertiserBookingView";
 import { cardCn } from "@/components/booking/bookingUi";
 import { approvalCompletesBooking, missingActiveAd } from "@/components/booking/missingAd";
+import { runOnRows } from "@/components/booking/slotActions";
+import { groupByTime, timeGroupName, timeGroupSchedule } from "@/components/booking/timeGroups";
 
 type SlotStatus = "pending" | "approved" | "rejected" | "dropped" | "rescheduled" | "cancelled" | "held" | "released" | "completed";
 
@@ -278,6 +280,7 @@ const BookingDetail = () => {
 
   // Per-slot review (broadcaster) and resolving turned-down slots (advertiser)
   const [slotActioning, setSlotActioning] = useState<number | null>(null);
+  const [daysOpen, setDaysOpen] = useState<Record<string, boolean>>({});
   const [moving, setMoving] = useState<BookingSlot | null>(null);
   const [move, setMove] = useState({ slotId: "", start: "", end: "", plays: "" });
 
@@ -402,20 +405,23 @@ const BookingDetail = () => {
     ]);
   };
 
-  const handleSlotReview = async (bs: BookingSlot, decision: "approved" | "rejected") => {
+  /** Answers one time slot, one day after another (the API takes one weekday's slot per call). */
+  const handleSlotReview = async (rows: BookingSlot[], decision: "approved" | "rejected", what: string) => {
     if (!booking) return;
-    setSlotActioning(bs.slot_id);
-    try {
-      const updated = await api.patch<Booking>(`/api/bookings/${booking.id}/slots/${bs.slot_id}/review`, { decision });
-      await refreshBooking();
-      toast.success(decision === "rejected"
-        ? "Slot turned down. The advertiser can drop it or move it."
-        : updated.status === "accepted" ? "Slot approved. Every slot is approved, so the booking is accepted." : "Slot approved");
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Action failed");
-    } finally {
-      setSlotActioning(null);
+    setSlotActioning(rows[0].slot_id);
+    const { results, done, error } = await runOnRows(rows.map(r => r.slot_id), slotId =>
+      api.patch<Booking>(`/api/bookings/${booking.id}/slots/${slotId}/review`, { decision }));
+    await refreshBooking();
+    setSlotActioning(null);
+    const verb = decision === "rejected" ? "turned down" : "approved";
+    if (error) {
+      toast.error(done ? `${what}: ${verb} on ${done} of ${rows.length} days. ${error}` : error);
+      return;
     }
+    toast.success(decision === "rejected"
+      ? `${what} turned down. The advertiser can drop it or move it.`
+      : results[results.length - 1]?.status === "accepted"
+        ? `${what} approved. Everything is approved, so the booking is accepted.` : `${what} approved`);
   };
 
   const handleDropSlot = async (bs: BookingSlot) => {
@@ -631,6 +637,34 @@ const BookingDetail = () => {
     return slot
       ? `${slot.label} · ${DAY[slot.day_of_week] ?? ""} ${fmtTime(slot.start_time)}–${fmtTime(slot.end_time)} UTC`
       : `Slot #${slotId}`;
+  };
+  const slotOf = (slotId: number) => slots.find(s => s.id === slotId);
+  // Naming the screen only helps when the booking covers more than one.
+  const manyScreens = new Set(bookingSlots.map(bs => slotOf(bs.slot_id)?.screen_id)).size > 1;
+  const onScreen = (screenId: number | null) => {
+    const screen = manyScreens ? screens.find(s => s.id === screenId)?.label : null;
+    return screen ? ` · ${screen}` : "";
+  };
+  const slotTags = groupByTime(bookingSlots, slotOf, bs => `${bs.daily_playbacks_allocated}|${bs.status}`);
+  const reviewRows = groupByTime(bookingSlots, slotOf, bs => bs.daily_playbacks_allocated);
+  const pausedNames = (ids: number[]) =>
+    groupByTime(bookingSlots.filter(bs => ids.includes(bs.slot_id)), slotOf).map(timeGroupName).join(", ");
+  const reviewButtons = (rows: BookingSlot[], what: string) => {
+    const waitsForAd = adMissing && approvalCompletesBooking(bookingSlots, rows.map(r => r.slot_id));
+    return (
+      <div className="flex gap-2">
+        <Button size="sm" variant="outline" disabled={slotActioning !== null}
+          className="text-red-600 hover:text-red-700 hover:border-red-300"
+          onClick={() => handleSlotReview(rows, "rejected", what)}>
+          Turn down
+        </Button>
+        <Button size="sm" disabled={slotActioning !== null || waitsForAd} title={waitsForAd ? NEEDS_AD_TITLE : undefined}
+          className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e]"
+          onClick={() => handleSlotReview(rows, "approved", what)}>
+          Approve
+        </Button>
+      </div>
+    );
   };
   const openMove = (bs: BookingSlot) => {
     const start = booking.start_date >= minStartDate() ? booking.start_date : minStartDate();
@@ -901,13 +935,14 @@ const BookingDetail = () => {
             <div className="col-span-2 sm:col-span-3">
               <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">Time slots</p>
               <div className="mt-1 flex flex-wrap gap-2">
-                {bookingSlots.map(bs => {
+                {slotTags.map(g => {
+                  const bs = g.items[0];
                   const status = SLOT_STATUS[bs.status];
                   // Once everything is approved the per-slot state stops being news.
                   const showStatus = status && (booking.status === "pending" || bs.status !== "approved");
                   return (
-                    <span key={bs.slot_id} className="flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 text-xs">
-                      {slotName(bs.slot_id)} · {dailyLabel(bs)}
+                    <span key={g.key} className="flex items-center gap-1.5 rounded-md bg-muted px-2.5 py-1 text-xs">
+                      {[g.label, timeGroupSchedule(g)].filter(Boolean).join(" · ")}{onScreen(g.screenId)} · {dailyLabel(bs)}
                       {showStatus && <span className={`rounded px-1.5 py-px font-medium ${status.cn}`}>{status.label}</span>}
                     </span>
                   );
@@ -916,12 +951,12 @@ const BookingDetail = () => {
               {/* Only once we know this isn't the advertiser's own booking: a self-booking switches to the advertiser view when the campaign loads. */}
               {!campaignPending && paused.byCampaign.length > 0 && (
                 <p className="mt-2 text-xs text-muted-foreground">
-                  The advertiser paused this campaign, so its ads on {paused.byCampaign.map(id => slotName(id)).join(", ")} are paused too. The time slots stay reserved for this booking.
+                  The advertiser paused this campaign, so its ads on {pausedNames(paused.byCampaign)} are paused too. The time slots stay reserved for this booking.
                 </p>
               )}
               {!campaignPending && paused.byAdvertiser.length > 0 && (
                 <p className="mt-2 text-xs text-muted-foreground">
-                  The advertiser paused ads on {paused.byAdvertiser.map(id => slotName(id)).join(", ")}. The time slots stay reserved for this booking.
+                  The advertiser paused ads on {pausedNames(paused.byAdvertiser)}. The time slots stay reserved for this booking.
                 </p>
               )}
             </div>
@@ -933,7 +968,7 @@ const BookingDetail = () => {
           <div className="rounded-xl border bg-card p-6">
             <h2 className="text-sm font-semibold mb-1">Review each time slot</h2>
             <p className="text-sm text-muted-foreground mb-4">
-              Approve the slots you can run and turn down the ones you can't. The booking is accepted once every slot is approved.
+              Approve the time slots you can run and turn down the ones you can't. The booking is accepted once everything is approved.
             </p>
             {adMissing && (
               <p className="mb-4 flex gap-2 rounded-lg border border-orange-200 bg-orange-50 px-3 py-2 text-sm text-orange-900">
@@ -942,31 +977,51 @@ const BookingDetail = () => {
               </p>
             )}
             <div className="divide-y rounded-lg border">
-              {bookingSlots.map(bs => {
-                const status = SLOT_STATUS[bs.status];
+              {reviewRows.map(g => {
+                const waiting = g.items.filter(bs => bs.status === "pending");
+                const statuses = [...new Set(g.items.map(bs => bs.status))];
+                const several = g.items.length > 1;
+                // Once the days have different answers, one row can't speak for all of them.
+                const open = several && (statuses.length > 1 || !!daysOpen[g.key]);
+                const total = g.items.reduce((n, bs) => n + (Number(bs.reserved_price) || 0), 0);
+                const status = statuses.length === 1 ? SLOT_STATUS[statuses[0]] : null;
                 return (
-                  <div key={bs.slot_id} className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium">{slotName(bs.slot_id)}</p>
-                      <p className="text-xs text-muted-foreground">{dailyLabel(bs)} · {fmtMoney(Number(bs.reserved_price))}</p>
-                    </div>
-                    {bs.status === "pending" ? (
-                      <div className="flex gap-2">
-                        <Button size="sm" variant="outline" disabled={slotActioning !== null}
-                          className="text-red-600 hover:text-red-700 hover:border-red-300"
-                          onClick={() => handleSlotReview(bs, "rejected")}>
-                          Turn down
-                        </Button>
-                        <Button size="sm"
-                          disabled={slotActioning !== null || (adMissing && approvalCompletesBooking(bookingSlots, bs.slot_id))}
-                          title={adMissing && approvalCompletesBooking(bookingSlots, bs.slot_id) ? NEEDS_AD_TITLE : undefined}
-                          className="bg-[#3a47c2] text-white hover:bg-[#2f3a9e]"
-                          onClick={() => handleSlotReview(bs, "approved")}>
-                          Approve
-                        </Button>
+                  <div key={g.key} role="group" aria-label={timeGroupName(g)} className="px-4 py-3">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="text-sm font-medium">{g.label}{onScreen(g.screenId)}</p>
+                        <p className="text-xs text-muted-foreground">
+                          {[timeGroupSchedule(g), dailyLabel(g.items[0]), fmtMoney(total)].filter(Boolean).join(" · ")}
+                        </p>
+                        {several && statuses.length === 1 && waiting.length > 0 && (
+                          <button type="button" aria-expanded={open}
+                            onClick={() => setDaysOpen(prev => ({ ...prev, [g.key]: !prev[g.key] }))}
+                            className="mt-1 text-xs font-medium text-[#3a47c2] hover:underline">
+                            {open ? "Answer all days together" : "Answer each day separately"}
+                          </button>
+                        )}
                       </div>
-                    ) : status && (
-                      <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${status.cn}`}>{status.label}</span>
+                      {status && !open && (waiting.length > 0 ? reviewButtons(waiting, g.label) : (
+                        <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${status.cn}`}>{status.label}</span>
+                      ))}
+                    </div>
+                    {open && (
+                      <div className="mt-2 divide-y rounded-lg bg-muted/40 px-3">
+                        {g.items.map(bs => {
+                          const day = DAY[slotOf(bs.slot_id)?.day_of_week ?? 0];
+                          return (
+                            <div key={bs.slot_id} role="group" aria-label={`${g.label}, ${day}`}
+                              className="flex flex-wrap items-center justify-between gap-3 py-2">
+                              <p className="text-xs"><span className="font-medium">{day}</span> · {fmtMoney(Number(bs.reserved_price))}</p>
+                              {bs.status === "pending" ? reviewButtons([bs], `${g.label} on ${day}`) : (
+                                <span className={`rounded-full px-2 py-0.5 text-xs font-medium ${SLOT_STATUS[bs.status]?.cn ?? ""}`}>
+                                  {SLOT_STATUS[bs.status]?.label ?? bs.status}
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
                     )}
                   </div>
                 );

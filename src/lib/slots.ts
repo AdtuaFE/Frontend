@@ -129,10 +129,14 @@ export function buildSlotPatchPayload(
   return patch;
 }
 
+/**
+ * One card per time slot. Days created together share a slot_group_id; older slots have none, so
+ * those are matched by label and hours. Only a card with a groupId can be edited in one step.
+ */
 export function groupSlotsByCard(screenSlots: ScreenSlot[]): SlotCard[] {
   const map = new Map<string, ScreenSlot[]>();
   for (const s of screenSlots) {
-    const key = s.slot_group_id ?? `single-${s.id}`;
+    const key = s.slot_group_id ?? `same-${s.label}|${s.start_time}|${s.end_time}`;
     const list = map.get(key) ?? [];
     list.push(s);
     map.set(key, list);

@@ -38,3 +38,15 @@ const twMergeDs = extendTailwindMerge({
 export function cn(...inputs: ClassValue[]) {
   return twMergeDs(clsx(inputs));
 }
+
+/** The design system's filter chip: white with a strong border, brand-tinted once a value is set. */
+export const chipCn = (set: boolean) => cn(
+  "inline-flex h-8 items-center gap-1 rounded-ds-full border pl-4 pr-2 text-ds-body-md transition-colors",
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ds-border-focus",
+  set
+    ? "border-ds-border-brand bg-ds-surface-brand-subtle text-ds-text-brand"
+    : "border-ds-border-strong bg-ds-surface-page text-ds-text-secondary hover:bg-ds-surface-subtle hover:text-ds-text-primary",
+);
+
+export const menuCn = "min-w-[220px] rounded-ds-md border-ds-border-default shadow-ds-popover";
+export const itemCn = "gap-2 text-sm leading-5 text-ds-text-primary";

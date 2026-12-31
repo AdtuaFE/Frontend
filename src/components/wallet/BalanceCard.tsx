@@ -1,15 +1,18 @@
 import { TriangleAlert } from "lucide-react";
+import { floorCents } from "@/lib/money";
 import { BigAmount, Card } from "./WalletBits";
 import { FILL, cn, pct } from "./walletStyles";
-import { fmtUsd, type WalletTotals } from "./walletData";
+import { fmtAvailable, fmtUsd, type WalletTotals } from "./walletData";
 
 /** Total balance headline, a bar split into booked and on hold, and a legend that adds up to it. */
 export function BalanceCard({ totals, mask }: { totals: WalletTotals; mask: (s: string) => string }) {
-  const { available, onHold, booked, total } = totals;
-  const warn = available <= 0 && total > 0;
-  const availNote = available > 0
+  const { available, onHold, booked, spent, total, estimated } = totals;
+  const spendable = floorCents(available);
+  const warn = spendable <= 0 && total > 0;
+  const availNote = spendable > 0
     ? "Ready for new booking requests"
     : warn ? "Not enough to book new screens" : "Add funds to send booking requests";
+  const est = estimated ? " Estimated from your booking dates for now." : "";
 
   return (
     <Card aria-label="Balance" className="flex flex-col gap-6 p-6">
@@ -18,18 +21,20 @@ export function BalanceCard({ totals, mask }: { totals: WalletTotals; mask: (s: 
         <BigAmount text={mask(fmtUsd(total))} className="mt-1 block text-ds-stat-xl text-ds-text-primary" />
         <div
           role="img"
-          aria-label={`Total balance ${fmtUsd(total)}: available ${fmtUsd(available)}, on hold ${fmtUsd(onHold)}, booked ${fmtUsd(booked)}`}
+          aria-label={`Total balance ${fmtUsd(total)}: available ${fmtAvailable(available)}, on hold ${fmtUsd(onHold)}, booked ${fmtUsd(booked)}`}
           className="mt-5 flex h-3 overflow-hidden rounded-ds-md bg-ds-budget-left">
           <i className={cn("block h-full", FILL.booked)} style={{ width: pct(booked, total) }} />
           <i className={cn("block h-full", FILL.hold)} style={{ width: pct(onHold, total) }} />
         </div>
       </div>
-      <div className="grid grid-cols-1 items-start gap-4 min-[761px]:grid-cols-3 min-[761px]:gap-6">
-        <LegendRow fill={FILL.left} label="Available" amount={mask(fmtUsd(available))} amountClass={warn ? "text-ds-text-warning" : undefined}
+      <div className="grid grid-cols-1 items-start gap-4 min-[761px]:grid-cols-2 min-[761px]:gap-6 min-[1100px]:grid-cols-4">
+        <LegendRow fill={FILL.left} label="Available" amount={mask(fmtAvailable(available))} amountClass={warn ? "text-ds-text-warning" : undefined}
           note={availNote} noteWarn={warn} />
         <LegendRow fill={FILL.hold} label="On hold" amount={mask(fmtUsd(onHold))}
           note="Returns to your balance if a broadcaster declines or doesn't answer within 48 hours" />
-        <LegendRow fill={FILL.booked} label="Booked" amount={mask(fmtUsd(booked))} note="Paid to broadcasters as your ads play" />
+        <LegendRow fill={FILL.booked} label="Booked" amount={mask(fmtUsd(booked))} note={`Paid to broadcasters as your ads play.${est}`} />
+        <LegendRow fill={FILL.spent} label="Spent" amount={mask(fmtUsd(spent))}
+          note={`Paid to broadcasters for ads that already played. Not part of your balance.${est}`} />
       </div>
     </Card>
   );

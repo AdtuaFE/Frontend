@@ -2,10 +2,11 @@
 // (Button, IconButton, Banner, Tooltip, Skeleton and the raised-cents money display).
 
 import { forwardRef, type ButtonHTMLAttributes, type ComponentType, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
-import { Info, TriangleAlert, CircleAlert, type LucideProps } from "lucide-react";
+import { CircleAlert, CircleCheck, CircleX, Clock, Info, TimerOff, TriangleAlert, Undo2, type LucideProps } from "lucide-react";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import type { StatusTone } from "@/components/booking/bookingStatus";
 import { cn } from "./walletStyles";
-import { splitCents } from "./walletData";
+import { TX_STATUS_LOOK, splitCents, type TxStatusKey } from "./walletData";
 
 /* ---------- buttons ---------- */
 
@@ -123,6 +124,47 @@ export function InfoLabel({ label, tip, align = "end", className }: {
         <WalletTooltipContent align={align}>{tip}</WalletTooltipContent>
       </Tooltip>
     </span>
+  );
+}
+
+const STATUS_ICON: Record<TxStatusKey, ComponentType<LucideProps>> = {
+  waiting: Clock,
+  not_approved: TriangleAlert,
+  expired: TimerOff,
+  declined: CircleX,
+  withdrawn: Undo2,
+  completed: CircleCheck,
+};
+
+const TONE_CN: Record<StatusTone, string> = {
+  warning: "bg-ds-surface-warning text-ds-text-warning",
+  success: "bg-ds-surface-success text-ds-text-success",
+  neutral: "bg-ds-surface-muted text-ds-text-secondary",
+  brand: "bg-ds-surface-brand-subtle text-ds-text-brand",
+  danger: "bg-ds-surface-danger text-ds-text-danger",
+};
+
+export function StatusChip({ status, tip }: { status: TxStatusKey; tip?: string }) {
+  const { label, tone } = TX_STATUS_LOOK[status];
+  const Icon = STATUS_ICON[status];
+  const chip = (
+    <span
+      tabIndex={tip ? 0 : undefined}
+      className={cn(
+        "inline-flex h-6 items-center gap-1 whitespace-nowrap rounded-ds-full px-2 text-ds-label-sm",
+        "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ds-border-focus",
+        tip && "cursor-help",
+        TONE_CN[tone],
+      )}>
+      <Icon className="size-3.5" aria-hidden="true" />{label}
+    </span>
+  );
+  if (!tip) return chip;
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>{chip}</TooltipTrigger>
+      <WalletTooltipContent align="start">{tip}</WalletTooltipContent>
+    </Tooltip>
   );
 }
 

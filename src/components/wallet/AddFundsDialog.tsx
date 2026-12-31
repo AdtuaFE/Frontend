@@ -6,7 +6,8 @@ import { api } from "@/lib/api";
 import { campaignToast } from "@/components/campaigns/campaignToast";
 import { cn } from "./walletStyles";
 import { Banner, IconButton, WalletButton } from "./WalletBits";
-import { fmtUsd, type Wallet } from "./walletData";
+import { isWholeCents } from "@/lib/money";
+import { fmtAvailable, fmtUsd, type Wallet } from "./walletData";
 
 const PRESETS = [100, 250, 500, 1000];
 
@@ -34,7 +35,7 @@ export function AddFundsDialog({ open, onOpenChange, available }: {
   }, [open]);
 
   const amount = Number(text);
-  const valid = text.trim() !== "" && Number.isFinite(amount) && amount > 0 && /^\d+(\.\d{1,2})?$/.test(text.trim());
+  const valid = text.trim() !== "" && Number.isFinite(amount) && amount > 0 && isWholeCents(text);
   const busy = step === "processing";
 
   const submit = async () => {
@@ -84,7 +85,7 @@ export function AddFundsDialog({ open, onOpenChange, available }: {
                   <Check className="size-6" aria-hidden="true" />
                 </span>
                 <b className="text-ds-heading-md tabular-nums">{fmtUsd(result.amount)} added</b>
-                <p className="m-0 text-ds-body-md text-ds-text-secondary">Your new available balance is {fmtUsd(result.available)}.</p>
+                <p className="m-0 text-ds-body-md text-ds-text-secondary">Your new available balance is {fmtAvailable(result.available)}.</p>
               </div>
               <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-ds-body-md tabular-nums text-ds-text-secondary">
                 <span>Date</span>
@@ -147,9 +148,9 @@ export function AddFundsDialog({ open, onOpenChange, available }: {
                 <div className="flex items-center justify-between gap-4 rounded-ds-md bg-ds-surface-subtle p-4">
                   <span>
                     <b className="block text-ds-label-md">Available balance after this</b>
-                    <small className="mt-1 block text-ds-body-sm text-ds-text-tertiary">Now {fmtUsd(available)}</small>
+                    <small className="mt-1 block text-ds-body-sm text-ds-text-tertiary">Now {fmtAvailable(available)}</small>
                   </span>
-                  <em className="whitespace-nowrap not-italic text-ds-heading-md tabular-nums">{fmtUsd(available + (valid ? amount : 0))}</em>
+                  <em className="whitespace-nowrap not-italic text-ds-heading-md tabular-nums">{fmtAvailable(available + (valid ? amount : 0))}</em>
                 </div>
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">

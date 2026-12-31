@@ -1,31 +1,46 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router-dom";
-import { ChevronDown, ChevronLeft, ChevronRight, Download, Search } from "lucide-react";
+import { Check, ChevronDown, ChevronLeft, ChevronRight, Download, Search } from "lucide-react";
 import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { campaignMoney, type Booking, type Campaign } from "@/components/campaigns/campaignData";
-import { BigAmount, Card, IconButton, WalletButton } from "./WalletBits";
+import { BigAmount, Card, IconButton, InfoLabel, StatusChip, WalletButton } from "./WalletBits";
 import { CampaignFilter, DateFilterChip } from "./WalletFilters";
 import { ExportDialog } from "./ExportDialog";
-import { FILL, KIND_ICON, cn, pct } from "./walletStyles";
+import { FILL, KIND_ICON, chipCn, cn, itemCn, menuCn, pct } from "./walletStyles";
 import { tdCn, thCn } from "./FundsByCampaign";
 import {
-  KIND_FILTER_LABEL, KIND_LABEL, KIND_ORDER, dateFilterLabel, dateRange, fmtShortDate, fmtSigned, fmtUsd, inDateRange, txAmount, txDirection,
-  transactionsCsv, txKind, txSummary, type DateFilter, type TxKind, type WalletTx,
+  KIND_FILTER_LABEL, KIND_LABEL, KIND_ORDER, TX_STATUS_LOOK, TX_STATUS_ORDER, dateFilterLabel, dateRange, fmtAvailable, fmtShortDate, fmtSigned, fmtUsd,
+  inDateRange, txAmount, txDirection, transactionsCsv, txKind, txSummary,
+  type CancelBreakdown, type DateFilter, type TxKind, type TxStatus, type TxStatusKey, type WalletTx,
 } from "./walletData";
 
-/** What a transaction row says in its Description cell. */
-export type TxDescription = { title: string; sub?: string };
+export type TxInfo = {
+  title: string;
+  sub?: string;
+  campaign?: Campaign;
+  campaignName?: string;
+  screen?: string;
+  bookingId: number | null;
+  booking?: Booking;
+  status: { table?: TxStatus; panel: TxStatus };
+  balanceAfter?: number;
+  reason?: string;
+  stillBooked?: number;
+  breakdown?: CancelBreakdown;
+};
+
+export const BALANCE_TIP = "Your available balance after this transaction. Money on hold or booked isn't included.";
+const NET_SPEND_TIP = "Money out for this campaign minus what came back to your balance.";
 
 const PAGE_SIZES = [10, 25, 50];
 
-export function TransactionsTable({ txs, campaigns, bookings, describe, campaignOf, mask, openId, onOpen }: {
+export function TransactionsTable({ txs, campaigns, bookings, info, mask, openId, onOpen }: {
   txs: WalletTx[];
   campaigns: Campaign[];
   bookings: Booking[];
-  describe: (t: WalletTx) => TxDescription;
-  campaignOf: (t: WalletTx) => Campaign | undefined;
+  info: (t: WalletTx) => TxInfo;
   mask: (s: string) => string;
   openId: number | null;
   onOpen: (t: WalletTx) => void;
@@ -34,43 +49,53 @@ export function TransactionsTable({ txs, campaigns, bookings, describe, campaign
   const [query, setQuery] = useState("");
   const [campaignId, setCampaignId] = useState<number | null>(null);
   const [kind, setKind] = useState<TxKind | "all">("all");
+  const [status, setStatus] = useState<TxStatusKey | null>(null);
   const [date, setDate] = useState<DateFilter>({ preset: "all" });
   const [exporting, setExporting] = useState(false);
   const [pageSize, setPageSize] = useState(PAGE_SIZES[0]);
   const [page, setPage] = useState(0);
 
+  const infoById = useMemo(() => new Map(txs.map(t => [t.id, info(t)])), [txs, info]);
+  const get = (t: WalletTx) => infoById.get(t.id) ?? info(t);
+
   // Only campaigns that some transaction can be traced back to are worth filtering by.
   const filterable = useMemo(() => {
-    const ids = new Set(txs.map(t => campaignOf(t)?.id).filter((id): id is number => id != null));
+    const ids = new Set(txs.map(t => infoById.get(t.id)?.campaign?.id).filter((id): id is number => id != null));
     return campaigns.filter(c => ids.has(c.id));
-  }, [txs, campaigns, campaignOf]);
+  }, [txs, campaigns, infoById]);
   const campaign = campaigns.find(c => c.id === campaignId) ?? null;
+  const statusesPresent = TX_STATUS_ORDER.filter(s => txs.some(t => infoById.get(t.id)?.status.table?.key === s));
 
   const q = query.trim().toLowerCase();
   const range = dateRange(date);
-  const byCampaignAndSearch = txs.filter(t => {
-    if (campaignId != null && campaignOf(t)?.id !== campaignId) return false;
+  const byFilters = txs.filter(t => {
+    const i = get(t);
+    if (campaignId != null && i.campaign?.id !== campaignId) return false;
+    if (status != null && i.status.table?.key !== status) return false;
     if (!inDateRange(t.created_at, range)) return false;
     if (!q) return true;
-    const d = describe(t);
-    return [d.title, d.sub, KIND_LABEL[txKind(t)], String(t.id)].some(s => s?.toLowerCase().includes(q));
+    const st = i.status.table ? TX_STATUS_LOOK[i.status.table.key].label : undefined;
+    return [i.title, i.sub, i.campaignName, KIND_LABEL[txKind(t)], st, String(t.id)].some(s => s?.toLowerCase().includes(q));
   });
-  const counts = Object.fromEntries(KIND_ORDER.map(k => [k, byCampaignAndSearch.filter(t => txKind(t) === k).length])) as Record<TxKind, number>;
-  const rows = kind === "all" ? byCampaignAndSearch : byCampaignAndSearch.filter(t => txKind(t) === kind);
-  const filtered = q !== "" || campaignId != null || date.preset !== "all";
+  const counts = Object.fromEntries(KIND_ORDER.map(k => [k, byFilters.filter(t => txKind(t) === k).length])) as Record<TxKind, number>;
+  const rows = kind === "all" ? byFilters : byFilters.filter(t => txKind(t) === kind);
+  const filtered = q !== "" || campaignId != null || status != null || date.preset !== "all";
 
   const pages = Math.max(1, Math.ceil(rows.length / pageSize));
-  useEffect(() => { setPage(0); }, [q, campaignId, kind, pageSize, date]);
+  useEffect(() => { setPage(0); }, [q, campaignId, kind, status, pageSize, date]);
   const current = Math.min(page, pages - 1);
   const shown = rows.slice(current * pageSize, (current + 1) * pageSize);
 
-  const clear = () => { setQuery(""); setCampaignId(null); setKind("all"); setDate({ preset: "all" }); };
+  const clear = () => { setQuery(""); setCampaignId(null); setKind("all"); setStatus(null); setDate({ preset: "all" }); };
   const sum = txSummary(rows);
+  const showBalance = !campaign;
 
   return (
     <section aria-label="Transactions">
       <ExportDialog open={exporting} onOpenChange={setExporting} count={rows.length} dateLabel={dateFilterLabel(date)}
-        buildCsv={() => transactionsCsv(rows, describe, t => campaignOf(t)?.name)} />
+        buildCsv={() => transactionsCsv(rows, get, t => get(t).campaignName,
+          t => { const s = get(t).status.table; return s && TX_STATUS_LOOK[s.key].label; },
+          t => get(t).balanceAfter)} />
       <h2 className="mb-3 text-ds-heading-sm text-ds-text-primary">Transactions</h2>
 
       <div className="mb-3 flex flex-wrap items-center gap-2">
@@ -86,6 +111,7 @@ export function TransactionsTable({ txs, campaigns, bookings, describe, campaign
         </label>
         <CampaignFilter campaigns={filterable} value={campaign} onChange={setCampaignId} />
         <DateFilterChip value={date} onChange={setDate} />
+        <StatusFilter options={statusesPresent} value={status} onChange={setStatus} />
         {filtered && <WalletButton variant="tertiary" size="sm" onClick={clear}>Clear filters</WalletButton>}
         <span className="flex-1" />
         <WalletButton size="sm" lead disabled={rows.length === 0} onClick={() => setExporting(true)}>
@@ -94,21 +120,25 @@ export function TransactionsTable({ txs, campaigns, bookings, describe, campaign
       </div>
 
       <div role="group" aria-label="Filter by type" className="mb-4 inline-flex overflow-hidden rounded-ds-md border border-ds-border-subtle">
-        <SegButton on={kind === "all"} onClick={() => setKind("all")} label="All" count={byCampaignAndSearch.length} />
+        <SegButton on={kind === "all"} onClick={() => setKind("all")} label="All" count={byFilters.length} />
         {KIND_ORDER.filter(k => counts[k] > 0).map(k => (
           <SegButton key={k} on={kind === k} onClick={() => setKind(k)} label={KIND_FILTER_LABEL[k]} count={counts[k]} />
         ))}
       </div>
 
-      {/* Holds aren't linked to a booking yet, so per-campaign money in and out would leave them out.
-          The campaign's budget card below shows its real spent, booked and on hold instead. */}
-      {rows.length > 0 && !campaign && (
+      {rows.length > 0 && (campaign ? (
+        <div className="mb-4 flex flex-wrap gap-10">
+          <Stat label="Returned" value={mask(fmtUsd(sum.returned))} tone="in" />
+          <Stat label="Money out" value={mask(fmtSigned(sum.moneyOut, -1))} />
+          <Stat label={<InfoLabel label="Net spend" tip={NET_SPEND_TIP} align="start" />} value={mask(fmtUsd(sum.netSpend))} />
+        </div>
+      ) : (
         <div className="mb-4 flex flex-wrap gap-10">
           <Stat label="Money in" value={mask(fmtUsd(sum.moneyIn))} tone="in" />
           <Stat label="Money out" value={mask(fmtSigned(sum.moneyOut, -1))} />
           <Stat label="Net change" value={mask(fmtSigned(Math.abs(sum.net), sum.net > 0 ? 1 : sum.net < 0 ? -1 : 0))} />
         </div>
-      )}
+      ))}
 
       {campaign && (
         <CampaignBudget campaign={campaign} bookings={bookings.filter(b => b.campaign_id === campaign.id)} mask={mask}
@@ -136,27 +166,32 @@ export function TransactionsTable({ txs, campaigns, bookings, describe, campaign
         ) : (
           <>
             <div className="overflow-x-auto">
-              <table className="w-full min-w-[640px] border-collapse">
+              <table className="w-full min-w-[760px] border-collapse">
                 <thead>
                   <tr>
                     <th className={cn(thCn, "w-[88px]")}>Date</th>
                     <th className={thCn}>Description</th>
                     <th className={cn(thCn, "w-[120px]")}>Type</th>
+                    <th className={cn(thCn, "w-[132px]")}>Status</th>
                     <th className={cn(thCn, "w-[112px] text-right")}>Amount</th>
+                    {showBalance && <th className={cn(thCn, "w-[120px] text-right")}><InfoLabel label="Balance" tip={BALANCE_TIP} /></th>}
                     <th className={cn(thCn, "w-6")}><span className="sr-only">Open</span></th>
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map((t, i) => {
-                    const k = txKind(t), d = describe(t), dir = txDirection(t), Icon = KIND_ICON[k];
-                    const last = i === shown.length - 1;
+                  {shown.map((t, idx) => {
+                    const k = txKind(t), d = get(t), dir = txDirection(t), Icon = KIND_ICON[k];
+                    const last = idx === shown.length - 1;
                     return (
                       <tr
                         key={t.id}
                         tabIndex={0}
                         aria-label={`${KIND_LABEL[k]}, ${d.title}, ${fmtSigned(txAmount(t), dir)}`}
                         onClick={() => onOpen(t)}
-                        onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(t); } }}
+                        onKeyDown={e => {
+                          if (e.target !== e.currentTarget) return;
+                          if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onOpen(t); }
+                        }}
                         className={cn(
                           "cursor-pointer outline-none [&:hover>td]:bg-ds-surface-subtle [&:focus-visible>td]:bg-ds-surface-subtle",
                           openId === t.id && "[&>td]:bg-ds-surface-subtle",
@@ -172,10 +207,18 @@ export function TransactionsTable({ txs, campaigns, bookings, describe, campaign
                             <Icon className="size-4 text-ds-text-tertiary" aria-hidden="true" />{KIND_LABEL[k]}
                           </span>
                         </td>
+                        <td className={tdCn} onClick={e => d.status.table?.tip && e.stopPropagation()}>
+                          {d.status.table && <StatusChip status={d.status.table.key} tip={d.status.table.tip && mask(d.status.table.tip)} />}
+                        </td>
                         <td className={cn(tdCn, "whitespace-nowrap text-right tabular-nums",
                           dir === 0 ? "text-ds-text-tertiary" : "text-ds-label-md", dir > 0 ? "text-ds-text-success" : dir < 0 && "text-ds-text-primary")}>
                           {mask(fmtSigned(txAmount(t), dir))}
                         </td>
+                        {showBalance && (
+                          <td className={cn(tdCn, "whitespace-nowrap text-right tabular-nums")}>
+                            {d.balanceAfter == null ? "-" : mask(fmtAvailable(d.balanceAfter))}
+                          </td>
+                        )}
                         <td className={cn(tdCn, "w-6 pl-0 text-ds-text-tertiary")}><ChevronRight className="size-4" aria-hidden="true" /></td>
                       </tr>
                     );
@@ -213,6 +256,41 @@ export function TransactionsTable({ txs, campaigns, bookings, describe, campaign
         )}
       </div>
     </section>
+  );
+}
+
+function StatusFilter({ options, value, onChange }: {
+  options: TxStatusKey[];
+  value: TxStatusKey | null;
+  onChange: (s: TxStatusKey | null) => void;
+}) {
+  if (options.length === 0 && value == null) {
+    return (
+      <button type="button" disabled className={cn(chipCn(false), "cursor-not-allowed border-ds-border-default text-ds-text-disabled hover:bg-ds-surface-page hover:text-ds-text-disabled")}>
+        Status<ChevronDown className="size-4" aria-hidden="true" />
+      </button>
+    );
+  }
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <button type="button" className={chipCn(value != null)}>
+          {value ? `Status: ${TX_STATUS_LOOK[value].label}` : "Status"}<ChevronDown className="size-4" aria-hidden="true" />
+        </button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className={menuCn}>
+        <DropdownMenuItem onSelect={() => onChange(null)} className={itemCn}>
+          <Check className={cn("size-4", value == null ? "opacity-100" : "opacity-0")} aria-hidden="true" />
+          Any status
+        </DropdownMenuItem>
+        {options.map(s => (
+          <DropdownMenuItem key={s} onSelect={() => onChange(s)} className={itemCn}>
+            <Check className={cn("size-4", value === s ? "opacity-100" : "opacity-0")} aria-hidden="true" />
+            {TX_STATUS_LOOK[s].label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

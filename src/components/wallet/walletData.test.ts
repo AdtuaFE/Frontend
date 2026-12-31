@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import type { Booking, Campaign } from "@/components/campaigns/campaignData";
 import {
-  dateFilterLabel, dateRange, exportFileName, fmtSigned, fmtUsd, fundsByCampaign, inDateRange, splitCents, sumFunds, txDirection, txKind, txSummary,
+  balancesAfter, cancelBreakdown, dateFilterLabel, dateRange, exportFileName, fmtAvailable, fmtSigned, fmtUsd, fundsByCampaign, inDateRange, linkHolds,
+  returnReason, splitCents, sumFunds, txDirection, txKind, txStatus, txSummary,
   transactionsCsv, walletTotals, walletView,
   type WalletTx,
 } from "./walletData";
@@ -32,7 +33,7 @@ describe("transaction types", () => {
 
   it("sums money in and out of the available balance, skipping moves to booked", () => {
     const s = txSummary([tx("topup", "1000.00"), tx("reserve", 80), tx("release", 30), tx("debit_to_escrow", 50), tx("refund_to_wallet", 20)]);
-    expect(s).toEqual({ moneyIn: 1050, moneyOut: 80, net: 970 });
+    expect(s).toEqual({ moneyIn: 1050, moneyOut: 80, net: 970, returned: 50, netSpend: 30 });
   });
 });
 
@@ -50,11 +51,11 @@ describe("balance totals", () => {
   it("takes available and on hold from the wallet and booked from accepted bookings", () => {
     const t = walletTotals({ id: 1, advertiser_id: 1, available: "1240", reserved: "274", created_at: "" },
       [booking(1, 1, "accepted", 300), booking(2, 1, "pending", 274)], today);
-    expect(t).toEqual({ available: 1240, onHold: 274, booked: 300, total: 1814 });
+    expect(t).toEqual({ available: 1240, onHold: 274, booked: 300, spent: 0, total: 1814, estimated: true });
   });
 
   it("reads a missing wallet as all zeros", () => {
-    expect(walletTotals(null, [], today)).toEqual({ available: 0, onHold: 0, booked: 0, total: 0 });
+    expect(walletTotals(null, [], today)).toEqual({ available: 0, onHold: 0, booked: 0, spent: 0, total: 0, estimated: true });
   });
 });
 
@@ -115,10 +116,10 @@ describe("CSV export", () => {
     const titles: Record<number, string> = { 21: '=HYPERLINK("x")', 16: "Added funds", 15: 'Lumen Café, "Screen 2"' };
     const csv = transactionsCsv(rows, t => ({ title: titles[t.id] }), t => (t.id === 15 ? "Fall menu launch" : undefined));
     expect(csv.split("\r\n")).toEqual([
-      "Date,Description,Type,Campaign,Amount,Transaction ID",
-      `2026-10-27 15:33,"'=HYPERLINK(""x"")","Hold","",-80.00,21`,
-      `2026-10-20 09:05,"Added funds","Deposit","",1000.00,16`,
-      `2026-10-03 08:00,"Lumen Café, ""Screen 2""","Booked","Fall menu launch",300.00,15`,
+      "Date,Description,Type,Status,Campaign,Amount,Balance,Transaction ID",
+      `2026-10-27 15:33,"'=HYPERLINK(""x"")","Hold","","",-80.00,,21`,
+      `2026-10-20 09:05,"Added funds","Deposit","","",1000.00,,16`,
+      `2026-10-03 08:00,"Lumen Café, ""Screen 2""","Booked","","Fall menu launch",300.00,,15`,
     ]);
   });
 
@@ -128,12 +129,90 @@ describe("CSV export", () => {
 });
 
 describe("page state", () => {
-  const z = { available: 0, onHold: 0, booked: 0, total: 0 };
+  const z = { available: 0, onHold: 0, booked: 0, spent: 0, total: 0, estimated: true };
   it("picks the state the design draws for each balance", () => {
     expect(walletView(true, z, 0)).toBe("first-visit");
     expect(walletView(false, z, 0)).toBe("first-visit");
     expect(walletView(false, z, 3)).toBe("empty");
     expect(walletView(false, { ...z, onHold: 50, total: 50 }, 3)).toBe("all-on-hold");
     expect(walletView(false, { ...z, available: 10, total: 10 }, 1)).toBe("ready");
+  });
+});
+
+describe("exact money (backend #134)", () => {
+  it("shows the available balance rounded down and every other amount to the nearest cent", () => {
+    expect(fmtAvailable(10.9999999999)).toBe("$10.99");
+    expect(fmtUsd(10.9999999999)).toBe("$11.00");
+    expect(fmtUsd(1.005)).toBe("$1.01");
+  });
+
+  it("doesn't count a fraction of a cent as money to spend", () => {
+    const totals = walletTotals({ available: "0.0042", reserved: "0" }, [], today);
+    expect(walletView(false, totals, 2)).toBe("empty");
+  });
+
+  it("takes booked and spent from the wallet once the API sends them", () => {
+    const t = walletTotals({ available: "100", reserved: "20", booked: "30.5", spent: "12.25" }, [booking(1, 1, "accepted", 999)], today);
+    expect(t).toEqual({ available: 100, onHold: 20, booked: 30.5, spent: 12.25, total: 150.5, estimated: false });
+  });
+});
+
+describe("rows and their bookings", () => {
+  const at = (iso: string, t: WalletTx): WalletTx => ({ ...t, created_at: iso });
+  const b = (over: Partial<Booking>): Booking => ({ ...booking(7, 1, "pending", 80), created_at: "2026-11-20T10:00:05Z", ...over });
+
+  it("links a hold to the booking created right after it for the same amount", () => {
+    const hold = at("2026-11-20T10:00:03Z", tx("reserve", 80, 1));
+    expect([...linkHolds([hold], [b({})])]).toEqual([[1, 7]]);
+  });
+
+  it("confirms an accepted booking's hold from its moved-to-booked row", () => {
+    const hold = at("2026-11-20T10:00:03Z", tx("reserve", 80, 1));
+    const moved = { ...at("2026-11-21T09:00:00Z", tx("debit_to_escrow", 80, 2)), booking_id: 7 };
+    expect([...linkHolds([moved, hold], [b({ status: "accepted", total_price: 60 })])]).toEqual([[1, 7]]);
+  });
+
+  it("leaves a hold unlinked when the amount, the time or more than one booking doesn't fit", () => {
+    const hold = at("2026-11-20T10:00:03Z", tx("reserve", 80, 1));
+    expect(linkHolds([hold], [b({ total_price: 81 })]).size).toBe(0);
+    expect(linkHolds([hold], [b({ created_at: "2026-11-20T11:00:00Z" })]).size).toBe(0);
+    expect(linkHolds([hold], [b({}), b({ id: 8 })]).size).toBe(0);
+  });
+
+  it("walks the available balance back from today's, newest first", () => {
+    const rows = [tx("reserve", 80, 3), tx("debit_to_escrow", 50, 2), tx("topup", 200, 1)];
+    expect([...balancesAfter(rows, 120)]).toEqual([[3, 120], [2, 200], [1, 200]]);
+  });
+
+  it("shows Waiting with the answer deadline, and Expired once the hold came back", () => {
+    const hold = tx("reserve", 80, 1);
+    const waiting = txStatus(hold, b({}), "Cedar Gym", "2026-11-20");
+    expect(waiting.table?.key).toBe("waiting");
+    expect(waiting.table?.tip).toBe("Cedar Gym has until the end of Nov 22 to answer. If they don't, $80.00 comes back to your balance.");
+    expect(txStatus(hold, b({ status: "expired" }), "Cedar Gym").table?.key).toBe("expired");
+    expect(txStatus(hold, b({ status: "accepted" }), "Cedar Gym").table).toBeUndefined();
+    expect(txStatus(tx("topup", 5), undefined, undefined).panel.key).toBe("completed");
+  });
+
+  it("names why money came back", () => {
+    expect(returnReason(tx("release", 80), b({ status: "expired" }))).toBe("Request expired");
+    expect(returnReason(tx("release", 80), b({ status: "rejected" }))).toBe("Declined by broadcaster");
+    expect(returnReason(tx("release", 30), b({ status: "pending" }))).toBe("Some time slots declined");
+    expect(returnReason(tx("refund_to_wallet", 30), b({ status: "cancelled", cancelled_with_fee: true }))).toBe("You cancelled the booking");
+    expect(returnReason(tx("refund_to_wallet", 30), b({ status: "completed", start_date: "2026-10-01", end_date: "2026-10-05" }))).toBe("Time that didn't play");
+    expect(returnReason(tx("topup", 30), b({}))).toBeUndefined();
+  });
+
+  it("breaks a cancellation refund down into what was booked, kept and returned", () => {
+    const cancelled = b({ status: "cancelled", cancelled_with_fee: true, booking_slots: [{ slot_id: 1, daily_playbacks_allocated: 4, play_count: 0 }] });
+    const rows = [
+      { ...tx("refund_to_wallet", 126, 3), booking_id: 7 },
+      { ...tx("debit_to_escrow", 180, 2), booking_id: 7 },
+    ];
+    expect(cancelBreakdown(rows[0], cancelled, rows)).toEqual({ total: 180, kept: 54, back: 126, keptLabel: "Cancellation fee" });
+    expect(cancelBreakdown(rows[0], b({ status: "completed" }), rows)).toBeUndefined();
+    const unknown = b({ status: "cancelled", cancelled_with_fee: true, start_date: "2026-11-01" });
+    expect(cancelBreakdown(rows[0], unknown, rows)?.keptLabel).toBe("Played and fees kept");
+    expect(cancelBreakdown(rows[0], { ...unknown, start_date: "2026-12-01" }, rows)?.keptLabel).toBe("Cancellation fee");
   });
 });

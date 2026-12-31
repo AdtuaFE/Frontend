@@ -50,8 +50,8 @@ export function WalletLoading() {
           <Skeleton className="h-[52px] w-60" />
           <Skeleton className="mt-3 h-3 w-full" />
         </div>
-        <div className="grid grid-cols-1 gap-6 min-[761px]:grid-cols-3">
-          {[0, 1, 2].map(i => (
+        <div className="grid grid-cols-1 gap-6 min-[761px]:grid-cols-2 min-[1100px]:grid-cols-4">
+          {[0, 1, 2, 3].map(i => (
             <div key={i} className="flex flex-col gap-1">
               <Skeleton className="h-5 w-[72px]" />
               <Skeleton className="h-7 w-[120px]" />

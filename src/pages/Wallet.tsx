@@ -9,11 +9,12 @@ import { AddFundsDialog } from "@/components/wallet/AddFundsDialog";
 import { BalanceCard } from "@/components/wallet/BalanceCard";
 import { FundsByCampaign } from "@/components/wallet/FundsByCampaign";
 import { TransactionPanel } from "@/components/wallet/TransactionPanel";
-import { TransactionsTable, type TxDescription } from "@/components/wallet/TransactionsTable";
+import { TransactionsTable, type TxInfo } from "@/components/wallet/TransactionsTable";
 import { Banner, IconButton, WalletButton } from "@/components/wallet/WalletBits";
 import { FirstVisit, WalletLoading } from "@/components/wallet/WalletStates";
 import {
-  fundsByCampaign, txKind, walletTotals, walletView, type Wallet as WalletRow, type WalletTx,
+  balancesAfter, cancelBreakdown, fundsByCampaign, linkHolds, returnReason, stillBooked, txBookingId, txKind, txStatus,
+  walletTotals, walletView, type Wallet as WalletRow, type WalletTx,
 } from "@/components/wallet/walletData";
 
 const NOT_FOUND = "Wallet not found";
@@ -51,34 +52,59 @@ export default function Wallet() {
 
   const bookingById = useMemo(() => new Map(bookings.map(b => [b.id, b])), [bookings]);
   const campaignById = useMemo(() => new Map(campaigns.map(c => [c.id, c])), [campaigns]);
+  const holdLinks = useMemo(() => linkHolds(txs, bookings), [txs, bookings]);
+
+  const bookingIdOf = useCallback((t: WalletTx) => txBookingId(t) ?? holdLinks.get(t.id) ?? null, [holdLinks]);
+  const bookingOf = useCallback((t: WalletTx) => {
+    const id = bookingIdOf(t);
+    return id == null ? undefined : bookingById.get(id);
+  }, [bookingIdOf, bookingById]);
+
   const txBookings = useMemo(
-    () => [...new Set(txs.map(t => t.booking_id))].map(id => (id == null ? undefined : bookingById.get(id))).filter((b): b is Booking => !!b),
-    [txs, bookingById],
+    () => [...new Set(txs.map(bookingIdOf))].map(id => (id == null ? undefined : bookingById.get(id))).filter((b): b is Booking => !!b),
+    [txs, bookingIdOf, bookingById],
   );
   const { place } = useBookingPlaces(txBookings);
 
-  const bookingOf = useCallback((t: WalletTx) => (t.booking_id == null ? undefined : bookingById.get(t.booking_id)), [bookingById]);
-  const campaignOf = useCallback((t: WalletTx) => {
+  const totals = walletTotals(walletQ.data ?? null, bookings);
+  const afterById = useMemo(() => balancesAfter(txs, totals.available), [txs, totals.available]);
+
+  const info = useCallback((t: WalletTx): TxInfo => {
     const b = bookingOf(t);
-    return b ? campaignById.get(b.campaign_id) : undefined;
-  }, [bookingOf, campaignById]);
-  const screenOf = useCallback((t: WalletTx) => {
-    const b = bookingOf(t);
-    if (!b) return undefined;
-    const p = place(b);
-    return [p.name, p.screen].filter(Boolean).join(", ");
-  }, [bookingOf, place]);
-  const describe = useCallback((t: WalletTx): TxDescription => {
-    if (txKind(t) === "deposit") return { title: "Added funds" };
-    const b = bookingOf(t);
-    // Holds aren't linked to a booking by the backend yet, so there's no screen to name.
-    if (!b) return { title: t.booking_id != null ? `Booking #${t.booking_id}` : "Booking request" };
-    return { title: screenOf(t) || `Booking #${b.id}`, sub: campaignById.get(b.campaign_id)?.name };
-  }, [bookingOf, screenOf, campaignById]);
+    const ref = t.booking;
+    const p = b ? place(b) : undefined;
+    const spaceName = ref?.space_name ?? p?.name;
+    const screens = ref?.screen_names?.length ? ref.screen_names.join(", ") : p?.screen;
+    const screen = [spaceName, screens].filter(Boolean).join(", ") || undefined;
+    const campaign = b ? campaignById.get(b.campaign_id) : ref?.campaign_id != null ? campaignById.get(ref.campaign_id) : undefined;
+    const campaignName = campaign?.name ?? ref?.campaign_name ?? undefined;
+    const bookingId = bookingIdOf(t);
+
+    let title: string;
+    if (txKind(t) === "deposit") title = "Added funds";
+    else if (screen) title = screen;
+    else if (bookingId != null) title = `Booking #${bookingId}`;
+    else title = "Booking request";
+
+    const breakdown = cancelBreakdown(t, b, txs);
+    return {
+      title,
+      sub: txKind(t) === "deposit" ? undefined : campaignName,
+      campaign,
+      campaignName,
+      screen,
+      bookingId,
+      booking: b,
+      status: txStatus(t, b, spaceName),
+      balanceAfter: afterById.get(t.id),
+      reason: returnReason(t, b),
+      stillBooked: stillBooked(t, b),
+      breakdown,
+    };
+  }, [bookingOf, bookingIdOf, place, campaignById, afterById, txs]);
 
   const mask = useCallback((s: string) => (hidden ? HIDDEN : s), [hidden]);
 
-  const totals = walletTotals(walletQ.data ?? null, bookings);
   const funds = useMemo(() => fundsByCampaign(campaigns, bookings), [campaigns, bookings]);
   const loading = walletQ.isLoading || (walletQ.isSuccess && txQ.isLoading) || campaignsQ.isLoading || bookingsQ.isLoading;
   const failed = (walletQ.isError && !walletMissing) || txQ.isError;
@@ -127,20 +153,20 @@ export default function Wallet() {
             {view === "empty" && (
               <Banner tone="warning" title="Your wallet is empty"
                 action={<WalletButton size="sm" onClick={() => setAdding(true)}>Add funds</WalletButton>}>
-                Add funds to book screens for your next campaign. You only pay when a broadcaster accepts.
+                Add funds to book screens for your next campaign. The amount is held when you send a request and paid to the broadcaster as your ads play.
               </Banner>
             )}
             <BalanceCard totals={totals} mask={mask} />
             <FundsByCampaign rows={funds} mask={mask} />
             {view !== "empty" && (
-              <TransactionsTable txs={txs} campaigns={campaigns} bookings={bookings} describe={describe} campaignOf={campaignOf}
+              <TransactionsTable txs={txs} campaigns={campaigns} bookings={bookings} info={info}
                 mask={mask} openId={openTx?.id ?? null} onOpen={setOpenTx} />
             )}
           </>
         )}
       </div>
       )}
-      <TransactionPanel tx={openTx} describe={describe} campaignOf={campaignOf} screenOf={screenOf} mask={mask} onClose={() => setOpenTx(null)} />
+      <TransactionPanel tx={openTx} info={info} mask={mask} onClose={() => setOpenTx(null)} />
       <AddFundsDialog open={adding} onOpenChange={setAdding} available={walletMissing ? 0 : totals.available} />
     </AppLayout>
   );

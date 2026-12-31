@@ -170,14 +170,14 @@ export function AppLayout({
               {renderItem(HOME_ITEM)}
               {isDual ? (
                 <>
-                  {renderGroup("advertiser", "Advertiser", ADVERTISER_ITEMS)}
+                  {renderGroup("advertiser", "Advertiser", [...ADVERTISER_ITEMS, WALLET_ITEM])}
                   {renderGroup("broadcaster", "Broadcaster", BROADCASTER_ITEMS)}
                 </>
               ) : (
                 (isBroadcaster ? BROADCASTER_ITEMS : ADVERTISER_ITEMS).map(i => renderItem(i))
               )}
               {TAIL_ITEMS.map(i => renderItem(i))}
-              {isAdvertiser && renderItem(WALLET_ITEM)}
+              {isAdvertiser && !isDual && renderItem(WALLET_ITEM)}
             </nav>
           </div>
 

@@ -21,7 +21,7 @@ export function BalanceCard({ totals, mask }: { totals: WalletTotals; mask: (s: 
         <BigAmount text={mask(fmtUsd(total))} className="mt-1 block text-ds-stat-xl text-ds-text-primary" />
         <div
           role="img"
-          aria-label={`Total balance ${fmtUsd(total)}: available ${fmtAvailable(available)}, on hold ${fmtUsd(onHold)}, booked ${fmtUsd(booked)}`}
+          aria-label={`Total balance ${mask(fmtUsd(total))}: available ${mask(fmtAvailable(available))}, on hold ${mask(fmtUsd(onHold))}, booked ${mask(fmtUsd(booked))}`}
           className="mt-5 flex h-3 overflow-hidden rounded-ds-md bg-ds-budget-left">
           <i className={cn("block h-full", FILL.booked)} style={{ width: pct(booked, total) }} />
           <i className={cn("block h-full", FILL.hold)} style={{ width: pct(onHold, total) }} />

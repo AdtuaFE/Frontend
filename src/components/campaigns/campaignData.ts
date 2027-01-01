@@ -44,6 +44,8 @@ export type Booking = {
   accepted_at?: string | null;
   /** Set (true or false) only when a booking is cancelled after approval (backend #42). */
   cancelled_with_fee?: boolean | null;
+  cancel_requested_at?: string | null;
+  offer_space_id?: number | null;
   booking_slots?: { id?: number; slot_id: number; daily_playbacks_allocated: number; play_count?: number | null; status?: string }[];
 };
 

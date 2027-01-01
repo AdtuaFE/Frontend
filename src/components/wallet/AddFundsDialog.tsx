@@ -17,11 +17,12 @@ type Step = "form" | "processing" | "done";
  * Add funds, 480 wide over a scrim. POST /api/wallet/topup is simulated on the backend (no card
  * is charged), so this shows no payment method and makes no claim about who processes it.
  */
-export function AddFundsDialog({ open, onOpenChange, available }: {
+export function AddFundsDialog({ open, onOpenChange, available, mask }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   /** Current available balance, for the "after this" line. */
   available: number;
+  mask: (s: string) => string;
 }) {
   const queryClient = useQueryClient();
   const inputId = useId();
@@ -85,7 +86,7 @@ export function AddFundsDialog({ open, onOpenChange, available }: {
                   <Check className="size-6" aria-hidden="true" />
                 </span>
                 <b className="text-ds-heading-md tabular-nums">{fmtUsd(result.amount)} added</b>
-                <p className="m-0 text-ds-body-md text-ds-text-secondary">Your new available balance is {fmtAvailable(result.available)}.</p>
+                <p className="m-0 text-ds-body-md text-ds-text-secondary">Your new available balance is {mask(fmtAvailable(result.available))}.</p>
               </div>
               <div className="grid grid-cols-[1fr_auto] gap-x-4 gap-y-2 text-ds-body-md tabular-nums text-ds-text-secondary">
                 <span>Date</span>
@@ -148,9 +149,9 @@ export function AddFundsDialog({ open, onOpenChange, available }: {
                 <div className="flex items-center justify-between gap-4 rounded-ds-md bg-ds-surface-subtle p-4">
                   <span>
                     <b className="block text-ds-label-md">Available balance after this</b>
-                    <small className="mt-1 block text-ds-body-sm text-ds-text-tertiary">Now {fmtAvailable(available)}</small>
+                    <small className="mt-1 block text-ds-body-sm text-ds-text-tertiary">Now {mask(fmtAvailable(available))}</small>
                   </span>
-                  <em className="whitespace-nowrap not-italic text-ds-heading-md tabular-nums">{fmtAvailable(available + (valid ? amount : 0))}</em>
+                  <em className="whitespace-nowrap not-italic text-ds-heading-md tabular-nums">{mask(fmtAvailable(available + (valid ? amount : 0)))}</em>
                 </div>
               </div>
               <div className="flex items-center justify-end gap-2 pt-2">

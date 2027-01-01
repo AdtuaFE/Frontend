@@ -13,7 +13,7 @@ import { TransactionsTable, type TxInfo } from "@/components/wallet/Transactions
 import { Banner, IconButton, WalletButton } from "@/components/wallet/WalletBits";
 import { FirstVisit, WalletLoading } from "@/components/wallet/WalletStates";
 import {
-  balancesAfter, cancelBreakdown, fundsByCampaign, linkHolds, returnReason, stillBooked, txBookingId, txKind, txStatus,
+  balancesAfter, cancelBreakdown, fundsByCampaign, linkHolds, returnReason, txBookingId, txKind, txStatus,
   walletTotals, walletView, type Wallet as WalletRow, type WalletTx,
 } from "@/components/wallet/walletData";
 
@@ -31,7 +31,7 @@ export default function Wallet() {
     queryFn: () => api.get<WalletRow>("/api/wallet"),
     retry: false,
   });
-  // The API creates a wallet on first top-up, so "not found" means the advertiser hasn't added money yet.
+  // The API creates a wallet at sign-up, so "not found" shouldn't happen; if it does, treat it as a first visit.
   const walletMissing = walletQ.error?.message === NOT_FOUND;
   const txQ = useQuery<WalletTx[]>({
     queryKey: ["wallet-transactions"],
@@ -84,6 +84,7 @@ export default function Wallet() {
     if (txKind(t) === "deposit") title = "Added funds";
     else if (screen) title = screen;
     else if (bookingId != null) title = `Booking #${bookingId}`;
+    else if (txKind(t) === "hold") title = "Held from your available balance";
     else title = "Booking request";
 
     const breakdown = cancelBreakdown(t, b, txs);
@@ -98,7 +99,6 @@ export default function Wallet() {
       status: txStatus(t, b, spaceName),
       balanceAfter: afterById.get(t.id),
       reason: returnReason(t, b),
-      stillBooked: stillBooked(t, b),
       breakdown,
     };
   }, [bookingOf, bookingIdOf, place, campaignById, afterById, txs]);
@@ -107,7 +107,11 @@ export default function Wallet() {
 
   const funds = useMemo(() => fundsByCampaign(campaigns, bookings), [campaigns, bookings]);
   const loading = walletQ.isLoading || (walletQ.isSuccess && txQ.isLoading) || campaignsQ.isLoading || bookingsQ.isLoading;
-  const failed = (walletQ.isError && !walletMissing) || txQ.isError;
+  const failed = (walletQ.isError && !walletMissing) || txQ.isError || campaignsQ.isError || bookingsQ.isError;
+  const loadError = (walletMissing ? null : walletQ.error) ?? txQ.error ?? campaignsQ.error ?? bookingsQ.error;
+  const retry = () => {
+    void walletQ.refetch(); void txQ.refetch(); void campaignsQ.refetch(); void bookingsQ.refetch();
+  };
   const view = walletView(walletMissing, totals, txs.length);
 
   const firstVisit = !loading && !failed && view === "first-visit";
@@ -139,8 +143,8 @@ export default function Wallet() {
           <WalletLoading />
         ) : failed ? (
           <Banner tone="critical" title="Couldn't load your wallet"
-            action={<WalletButton size="sm" onClick={() => { void walletQ.refetch(); void txQ.refetch(); }}>Try again</WalletButton>}>
-            {(walletQ.error ?? txQ.error)?.message ?? "Something went wrong."}
+            action={<WalletButton size="sm" onClick={retry}>Try again</WalletButton>}>
+            {loadError?.message ?? "Something went wrong."}
           </Banner>
         ) : (
           <>
@@ -158,7 +162,7 @@ export default function Wallet() {
             )}
             <BalanceCard totals={totals} mask={mask} />
             <FundsByCampaign rows={funds} mask={mask} />
-            {view !== "empty" && (
+            {(view !== "empty" || txs.length > 0) && (
               <TransactionsTable txs={txs} campaigns={campaigns} bookings={bookings} info={info}
                 mask={mask} openId={openTx?.id ?? null} onOpen={setOpenTx} />
             )}
@@ -167,7 +171,7 @@ export default function Wallet() {
       </div>
       )}
       <TransactionPanel tx={openTx} info={info} mask={mask} onClose={() => setOpenTx(null)} />
-      <AddFundsDialog open={adding} onOpenChange={setAdding} available={walletMissing ? 0 : totals.available} />
+      <AddFundsDialog open={adding} onOpenChange={setAdding} available={walletMissing ? 0 : totals.available} mask={mask} />
     </AppLayout>
   );
 }

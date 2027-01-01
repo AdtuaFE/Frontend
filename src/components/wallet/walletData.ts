@@ -195,13 +195,10 @@ export function linkHolds(txs: WalletTx[], bookings: Booking[]): Map<number, num
     if (t.type === "release") s.released = add(s.released, txAmount(t));
     linkedSum.set(id, s);
   }
-  const heldBy = (b: Booking): number[] => {
-    const s = linkedSum.get(b.id);
-    const out = new Set<number>();
-    if (b.status === "pending") out.add(exact(Number(b.total_price) || 0));
-    if (s?.booked) out.add(s.booked);
-    if (s?.released && s.booked === 0) out.add(s.released);
-    return [...out];
+  const heldBy = (b: Booking): number => {
+    const s = linkedSum.get(b.id) ?? { booked: 0, released: 0 };
+    const base = b.status === "pending" ? exact(Number(b.total_price) || 0) : s.booked;
+    return add(base, s.released);
   };
   const taken = new Set(txs.filter(t => t.type === "reserve").map(txBookingId).filter((id): id is number => id != null));
   const links = new Map<number, number>();
@@ -212,7 +209,7 @@ export function linkHolds(txs: WalletTx[], bookings: Booking[]): Map<number, num
     const candidates = bookings.filter(b => {
       if (!b.created_at || taken.has(b.id)) return false;
       const lead = new Date(b.created_at).getTime() - at;
-      return lead >= -5_000 && lead <= HOLD_LEAD_MS && heldBy(b).includes(amount);
+      return lead >= -5_000 && lead <= HOLD_LEAD_MS && heldBy(b) === amount;
     });
     if (candidates.length === 1) {
       links.set(h.id, candidates[0].id);
@@ -275,6 +272,13 @@ export function txStatus(t: WalletTx, booking: Booking | undefined, placeName: s
   return { panel: done };
 }
 
+const CANCEL_LEEWAY_MS = 5_000;
+
+export function isCancelRefund(t: WalletTx, booking: Booking | undefined): boolean {
+  if (t.type !== "refund_to_wallet" || booking?.status !== "cancelled" || !booking.cancel_requested_at) return false;
+  return new Date(t.created_at).getTime() >= new Date(booking.cancel_requested_at).getTime() - CANCEL_LEEWAY_MS;
+}
+
 export function returnReason(t: WalletTx, booking: Booking | undefined, today?: string): string | undefined {
   if (txKind(t) !== "returned" || !booking) return undefined;
   const s = advertiserStatus(booking, today);
@@ -284,31 +288,21 @@ export function returnReason(t: WalletTx, booking: Booking | undefined, today?: 
     if (s === "withdrawn") return "Request withdrawn";
     return "Some time slots declined";
   }
-  if (booking.status === "cancelled") return booking.cancelled_with_fee ? "You cancelled the booking" : "Booking cancelled";
-  if (s === "completed") return "Time that didn't play";
-  return "Time slot released";
-}
-
-export function stillBooked(t: WalletTx, booking: Booking | undefined): number | undefined {
-  if (txKind(t) !== "returned" || !booking) return undefined;
-  if (!["pending", "accepted", "active"].includes(booking.status)) return undefined;
-  const left = Number(booking.total_price) || 0;
-  return left > 0 ? left : undefined;
+  if (isCancelRefund(t, booking)) return booking.cancelled_with_fee ? "You cancelled the booking" : "Booking cancelled";
+  return "Time that didn't play";
 }
 
 export type CancelBreakdown = { total: number; kept: number; back: number; keptLabel: string };
 
 export function cancelBreakdown(t: WalletTx, booking: Booking | undefined, txs: WalletTx[]): CancelBreakdown | undefined {
-  if (t.type !== "refund_to_wallet" || booking?.status !== "cancelled") return undefined;
+  if (!booking || !isCancelRefund(t, booking)) return undefined;
   const mine = txs.filter(x => txBookingId(x) === booking.id);
   const total = add(...mine.filter(x => x.type === "debit_to_escrow").map(txAmount));
   const back = add(...mine.filter(x => x.type === "refund_to_wallet").map(txAmount));
   if (total <= 0) return undefined;
   const kept = exact(Math.max(0, total - back));
-  const slots = booking.booking_slots ?? [];
-  const counted = slots.some(s => s.play_count != null);
-  const played = counted ? slots.some(s => (s.play_count ?? 0) > 0) : t.created_at.slice(0, 10) >= booking.start_date.slice(0, 10);
-  return { total, kept, back, keptLabel: played ? "Played and fees kept" : "Cancellation fee" };
+  const started = t.created_at.slice(0, 10) >= booking.start_date.slice(0, 10);
+  return { total, kept, back, keptLabel: started ? "Kept for plays and fees" : "Cancellation fee" };
 }
 
 /* ---------- CSV export ---------- */
@@ -414,17 +408,19 @@ export function sumFunds(rows: CampaignFunds[]) {
 
 /** Money in and out of the available balance across these transactions. */
 export function txSummary(txs: WalletTx[]) {
-  let moneyIn = 0, moneyOut = 0, returned = 0;
+  let moneyIn = 0, moneyOut = 0;
   for (const t of txs) {
     const d = txDirection(t);
     if (d > 0) moneyIn = add(moneyIn, txAmount(t));
     else if (d < 0) moneyOut = add(moneyOut, txAmount(t));
-    if (txKind(t) === "returned") returned = add(returned, txAmount(t));
   }
-  return {
-    moneyIn: roundCents(moneyIn), moneyOut: roundCents(moneyOut), net: roundCents(moneyIn - moneyOut),
-    returned: roundCents(returned), netSpend: roundCents(moneyOut - returned),
-  };
+  return { moneyIn: roundCents(moneyIn), moneyOut: roundCents(moneyOut), net: roundCents(moneyIn - moneyOut) };
+}
+
+export function campaignSummary(txs: WalletTx[]) {
+  const booked = add(...txs.filter(t => t.type === "debit_to_escrow").map(txAmount));
+  const returned = add(...txs.filter(t => t.type === "refund_to_wallet").map(txAmount));
+  return { booked: roundCents(booked), returned: roundCents(returned), net: roundCents(booked - returned) };
 }
 
 /** Which state of the wallet page to show. */

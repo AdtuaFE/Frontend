@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { Booking, Campaign } from "@/components/campaigns/campaignData";
 import {
-  balancesAfter, cancelBreakdown, dateFilterLabel, dateRange, exportFileName, fmtAvailable, fmtSigned, fmtUsd, fundsByCampaign, inDateRange, linkHolds,
+  balancesAfter, campaignSummary, cancelBreakdown, dateFilterLabel, dateRange, exportFileName, fmtAvailable, fmtSigned, fmtUsd, fundsByCampaign, inDateRange, linkHolds,
   returnReason, splitCents, sumFunds, txDirection, txKind, txStatus, txSummary,
   transactionsCsv, walletTotals, walletView,
   type WalletTx,
@@ -33,7 +33,12 @@ describe("transaction types", () => {
 
   it("sums money in and out of the available balance, skipping moves to booked", () => {
     const s = txSummary([tx("topup", "1000.00"), tx("reserve", 80), tx("release", 30), tx("debit_to_escrow", 50), tx("refund_to_wallet", 20)]);
-    expect(s).toEqual({ moneyIn: 1050, moneyOut: 80, net: 970, returned: 50, netSpend: 30 });
+    expect(s).toEqual({ moneyIn: 1050, moneyOut: 80, net: 970 });
+  });
+
+  it("sums a campaign's booked and returned money from rows that always carry a booking", () => {
+    const s = campaignSummary([tx("reserve", 80), tx("release", 30), tx("debit_to_escrow", 50), tx("refund_to_wallet", 20)]);
+    expect(s).toEqual({ booked: 50, returned: 20, net: 30 });
   });
 });
 
@@ -172,6 +177,16 @@ describe("rows and their bookings", () => {
     expect([...linkHolds([moved, hold], [b({ status: "accepted", total_price: 60 })])]).toEqual([[1, 7]]);
   });
 
+  it("links a hold after a time slot was dropped, counting the money released for it", () => {
+    const hold = at("2026-11-20T10:00:03Z", tx("reserve", 10, 1));
+    const dropped = { ...at("2026-11-20T12:00:00Z", tx("release", 4, 2)), booking_id: 7 };
+    expect([...linkHolds([dropped, hold], [b({ total_price: 6 })])]).toEqual([[1, 7]]);
+    const booked = { ...at("2026-11-21T09:00:00Z", tx("debit_to_escrow", 6, 3)), booking_id: 7 };
+    expect([...linkHolds([booked, dropped, hold], [b({ status: "accepted", total_price: 6 })])]).toEqual([[1, 7]]);
+    const expired = { ...at("2026-11-23T00:00:00Z", tx("release", 6, 3)), booking_id: 7 };
+    expect([...linkHolds([expired, dropped, hold], [b({ status: "expired", total_price: 6 })])]).toEqual([[1, 7]]);
+  });
+
   it("leaves a hold unlinked when the amount, the time or more than one booking doesn't fit", () => {
     const hold = at("2026-11-20T10:00:03Z", tx("reserve", 80, 1));
     expect(linkHolds([hold], [b({ total_price: 81 })]).size).toBe(0);
@@ -198,21 +213,25 @@ describe("rows and their bookings", () => {
     expect(returnReason(tx("release", 80), b({ status: "expired" }))).toBe("Request expired");
     expect(returnReason(tx("release", 80), b({ status: "rejected" }))).toBe("Declined by broadcaster");
     expect(returnReason(tx("release", 30), b({ status: "pending" }))).toBe("Some time slots declined");
-    expect(returnReason(tx("refund_to_wallet", 30), b({ status: "cancelled", cancelled_with_fee: true }))).toBe("You cancelled the booking");
+    const cancelled = b({ status: "cancelled", cancelled_with_fee: true, cancel_requested_at: "2026-11-20T09:59:58Z" });
+    expect(returnReason(tx("refund_to_wallet", 30), cancelled)).toBe("You cancelled the booking");
+    expect(returnReason(tx("refund_to_wallet", 30), { ...cancelled, cancel_requested_at: "2026-11-21T09:00:00Z" })).toBe("Time that didn't play");
+    expect(returnReason(tx("refund_to_wallet", 30), { ...cancelled, cancel_requested_at: null })).toBe("Time that didn't play");
+    expect(returnReason(tx("refund_to_wallet", 30), b({ status: "active" }))).toBe("Time that didn't play");
     expect(returnReason(tx("refund_to_wallet", 30), b({ status: "completed", start_date: "2026-10-01", end_date: "2026-10-05" }))).toBe("Time that didn't play");
     expect(returnReason(tx("topup", 30), b({}))).toBeUndefined();
   });
 
   it("breaks a cancellation refund down into what was booked, kept and returned", () => {
-    const cancelled = b({ status: "cancelled", cancelled_with_fee: true, booking_slots: [{ slot_id: 1, daily_playbacks_allocated: 4, play_count: 0 }] });
+    const cancelled = b({ status: "cancelled", cancelled_with_fee: true, cancel_requested_at: "2026-11-20T10:00:04Z" });
     const rows = [
       { ...tx("refund_to_wallet", 126, 3), booking_id: 7 },
       { ...tx("debit_to_escrow", 180, 2), booking_id: 7 },
     ];
     expect(cancelBreakdown(rows[0], cancelled, rows)).toEqual({ total: 180, kept: 54, back: 126, keptLabel: "Cancellation fee" });
     expect(cancelBreakdown(rows[0], b({ status: "completed" }), rows)).toBeUndefined();
-    const unknown = b({ status: "cancelled", cancelled_with_fee: true, start_date: "2026-11-01" });
-    expect(cancelBreakdown(rows[0], unknown, rows)?.keptLabel).toBe("Played and fees kept");
-    expect(cancelBreakdown(rows[0], { ...unknown, start_date: "2026-12-01" }, rows)?.keptLabel).toBe("Cancellation fee");
+    expect(cancelBreakdown(rows[0], { ...cancelled, start_date: "2026-11-01" }, rows)?.keptLabel).toBe("Kept for plays and fees");
+    expect(cancelBreakdown(rows[0], { ...cancelled, cancel_requested_at: "2026-11-20T10:00:10Z" }, rows)).toBeUndefined();
+    expect(cancelBreakdown(rows[0], { ...cancelled, cancel_requested_at: null }, rows)).toBeUndefined();
   });
 });

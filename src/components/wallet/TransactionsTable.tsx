@@ -12,7 +12,7 @@ import { FILL, KIND_ICON, chipCn, cn, itemCn, menuCn, pct } from "./walletStyles
 import { tdCn, thCn } from "./FundsByCampaign";
 import {
   KIND_FILTER_LABEL, KIND_LABEL, KIND_ORDER, TX_STATUS_LOOK, TX_STATUS_ORDER, dateFilterLabel, dateRange, fmtAvailable, fmtShortDate, fmtSigned, fmtUsd,
-  inDateRange, txAmount, txDirection, transactionsCsv, txKind, txSummary,
+  campaignSummary, inDateRange, txAmount, txDirection, transactionsCsv, txKind, txSummary,
   type CancelBreakdown, type DateFilter, type TxKind, type TxStatus, type TxStatusKey, type WalletTx,
 } from "./walletData";
 
@@ -27,12 +27,11 @@ export type TxInfo = {
   status: { table?: TxStatus; panel: TxStatus };
   balanceAfter?: number;
   reason?: string;
-  stillBooked?: number;
   breakdown?: CancelBreakdown;
 };
 
 export const BALANCE_TIP = "Your available balance after this transaction. Money on hold or booked isn't included.";
-const NET_SPEND_TIP = "Money out for this campaign minus what came back to your balance.";
+const NET_BOOKED_TIP = "Booked for this campaign minus what came back to your balance. Includes ads that haven't played yet.";
 
 const PAGE_SIZES = [10, 25, 50];
 
@@ -68,15 +67,16 @@ export function TransactionsTable({ txs, campaigns, bookings, info, mask, openId
 
   const q = query.trim().toLowerCase();
   const range = dateRange(date);
-  const byFilters = txs.filter(t => {
+  const matches = (t: WalletTx) => {
     const i = get(t);
     if (campaignId != null && i.campaign?.id !== campaignId) return false;
-    if (status != null && i.status.table?.key !== status) return false;
     if (!inDateRange(t.created_at, range)) return false;
     if (!q) return true;
     const st = i.status.table ? TX_STATUS_LOOK[i.status.table.key].label : undefined;
     return [i.title, i.sub, i.campaignName, KIND_LABEL[txKind(t)], st, String(t.id)].some(s => s?.toLowerCase().includes(q));
-  });
+  };
+  const beforeType = txs.filter(matches);
+  const byFilters = status == null ? beforeType : beforeType.filter(t => get(t).status.table?.key === status);
   const counts = Object.fromEntries(KIND_ORDER.map(k => [k, byFilters.filter(t => txKind(t) === k).length])) as Record<TxKind, number>;
   const rows = kind === "all" ? byFilters : byFilters.filter(t => txKind(t) === kind);
   const filtered = q !== "" || campaignId != null || status != null || date.preset !== "all";
@@ -88,6 +88,7 @@ export function TransactionsTable({ txs, campaigns, bookings, info, mask, openId
 
   const clear = () => { setQuery(""); setCampaignId(null); setKind("all"); setStatus(null); setDate({ preset: "all" }); };
   const sum = txSummary(rows);
+  const bookedSum = campaignSummary(beforeType);
   const showBalance = !campaign;
 
   return (
@@ -128,9 +129,9 @@ export function TransactionsTable({ txs, campaigns, bookings, info, mask, openId
 
       {rows.length > 0 && (campaign ? (
         <div className="mb-4 flex flex-wrap gap-10">
-          <Stat label="Returned" value={mask(fmtUsd(sum.returned))} tone="in" />
-          <Stat label="Money out" value={mask(fmtSigned(sum.moneyOut, -1))} />
-          <Stat label={<InfoLabel label="Net spend" tip={NET_SPEND_TIP} align="start" />} value={mask(fmtUsd(sum.netSpend))} />
+          <Stat label="Booked" value={mask(fmtUsd(bookedSum.booked))} />
+          <Stat label="Returned" value={mask(fmtUsd(bookedSum.returned))} tone="in" />
+          <Stat label={<InfoLabel label="Net booked" tip={NET_BOOKED_TIP} align="start" />} value={mask(fmtSigned(Math.abs(bookedSum.net), bookedSum.net < 0 ? -1 : 0))} />
         </div>
       ) : (
         <div className="mb-4 flex flex-wrap gap-10">
@@ -186,7 +187,7 @@ export function TransactionsTable({ txs, campaigns, bookings, info, mask, openId
                       <tr
                         key={t.id}
                         tabIndex={0}
-                        aria-label={`${KIND_LABEL[k]}, ${d.title}, ${fmtSigned(txAmount(t), dir)}`}
+                        aria-label={`${KIND_LABEL[k]}, ${d.title}, ${mask(fmtSigned(txAmount(t), dir))}`}
                         onClick={() => onOpen(t)}
                         onKeyDown={e => {
                           if (e.target !== e.currentTarget) return;
@@ -344,7 +345,7 @@ function CampaignBudget({ campaign, bookings, mask, onView }: {
       </div>
       <div
         role="img"
-        aria-label={`Budget ${fmtUsd(budget)}: spent ${fmtUsd(m.spent)}, booked ${fmtUsd(m.booked)}, on hold ${fmtUsd(m.waiting)}, left to spend ${fmtUsd(m.left)}`}
+        aria-label={`Budget ${mask(fmtUsd(budget))}: spent ${mask(fmtUsd(m.spent))}, booked ${mask(fmtUsd(m.booked))}, on hold ${mask(fmtUsd(m.waiting))}, left to spend ${mask(fmtUsd(m.left))}`}
         className="mb-4 mt-5 flex h-3 overflow-hidden rounded-ds-md bg-ds-budget-left">
         <i className={cn("block h-full", FILL.spent)} style={{ width: pct(m.spent, scale) }} />
         <i className={cn("block h-full", FILL.booked)} style={{ width: pct(m.booked, scale) }} />

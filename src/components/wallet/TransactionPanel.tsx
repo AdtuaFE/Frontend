@@ -10,26 +10,31 @@ import { BigAmount, IconButton, InfoLabel, StatusChip } from "./WalletBits";
 import { BALANCE_TIP, type TxInfo } from "./TransactionsTable";
 import { KIND_ICON, cn } from "./walletStyles";
 import {
-  KIND_TITLE, fmtAvailable, fmtLongDate, fmtSigned, fmtStamp, fmtUsd, txAmount, txDirection, txKind, type WalletTx,
+  KIND_TITLE, fmtAvailable, fmtLongDate, fmtSigned, fmtStamp, fmtUsd, isCancelRefund, txAmount, txDirection, txKind, type WalletTx,
 } from "./walletData";
 
 type Event = { icon: ComponentType<LucideProps>; tone: "ok" | "now" | "pending" | "neutral"; title: string; text?: string; at?: string };
 
 /** The one thing each backend transaction type records. Nothing before or after it is guessed. */
-function ownEvent(t: WalletTx, amount: string): Event {
+function ownEvent(t: WalletTx, amount: string, booking: Booking | undefined): Event {
+  const fromOffer = booking?.offer_space_id != null;
   switch (txKind(t)) {
     case "deposit": return { icon: CircleCheck, tone: "ok", title: "Added to your balance", text: `${amount} is available for booking requests`, at: t.created_at };
-    case "hold": return { icon: Send, tone: "neutral", title: "Request sent", text: `${amount} held from your available balance`, at: t.created_at };
+    case "hold":
+      if (!booking) return { icon: KIND_ICON.hold, tone: "neutral", title: "Held from your available balance", text: `${amount} is on hold`, at: t.created_at };
+      if (fromOffer) return { icon: CircleCheck, tone: "ok", title: "You accepted the offer", text: `${amount} held from your available balance`, at: t.created_at };
+      return { icon: Send, tone: "neutral", title: "Request sent", text: `${amount} held from your available balance`, at: t.created_at };
     case "returned": return { icon: Undo2, tone: "ok", title: "Returned to your balance", text: `${amount} is available again`, at: t.created_at };
-    case "booked": return { icon: CircleCheck, tone: "ok", title: "Accepted by broadcaster", text: `${amount} moved from on hold to booked`, at: t.created_at };
+    case "booked": return { icon: CircleCheck, tone: "ok", title: fromOffer ? "You accepted the offer" : "Accepted by broadcaster", text: `${amount} moved from on hold to booked`, at: t.created_at };
     default: return { icon: KIND_ICON.other, tone: "neutral", title: "Recorded", text: amount, at: t.created_at };
   }
 }
 
 function activity(t: WalletTx, i: TxInfo, mask: (s: string) => string): Event[] {
   const amount = mask(fmtUsd(txAmount(t)));
-  const own = ownEvent(t, amount);
   const b = i.booking;
+  const own = ownEvent(t, amount, b);
+  const fromOffer = b?.offer_space_id != null;
   if (!b) return [own];
   const s = advertiserStatus(b);
   const who = i.screen?.split(",")[0] || "The broadcaster";
@@ -56,7 +61,7 @@ function activity(t: WalletTx, i: TxInfo, mask: (s: string) => string): Event[] 
     } else if (s === "cancelled") {
       out.push({ icon: CircleX, tone: "neutral", title: "Booking cancelled" });
     }
-    if (b.accepted_at) out.push({ icon: CircleCheck, tone: "ok", title: "Accepted by broadcaster", text: "Moved to Booked", at: b.accepted_at });
+    if (b.accepted_at && !fromOffer) out.push({ icon: CircleCheck, tone: "ok", title: "Accepted by broadcaster", text: "Moved to Booked", at: b.accepted_at });
     out.push(own);
     return out;
   }
@@ -67,7 +72,9 @@ function activity(t: WalletTx, i: TxInfo, mask: (s: string) => string): Event[] 
       out.push({ icon: CircleDollarSign, tone: "neutral", title: i.breakdown.keptLabel === "Cancellation fee" ? "Cancellation fee kept" : "Kept for plays and fees",
         text: mask(fmtUsd(i.breakdown.kept)), at: t.created_at });
     }
-    if (b.status === "cancelled" && s === "cancelled") out.push({ icon: CircleX, tone: "neutral", title: "Booking cancelled" });
+    if (b.status === "cancelled" && s === "cancelled") {
+      if (t.type !== "refund_to_wallet" || isCancelRefund(t, b)) out.push({ icon: CircleX, tone: "neutral", title: "Booking cancelled" });
+    }
     else if (s === "expired") out.push({ icon: TimerOff, tone: "neutral", title: "No answer within 48 hours", text: "The broadcaster didn't answer the request" });
     else if (s === "declined") out.push({ icon: CircleX, tone: "neutral", title: "Declined by the broadcaster" });
     else if (s === "withdrawn") out.push({ icon: Undo2, tone: "neutral", title: "You withdrew the request" });
@@ -75,7 +82,7 @@ function activity(t: WalletTx, i: TxInfo, mask: (s: string) => string): Event[] 
     return out;
   }
 
-  if (txKind(t) === "booked" && b.created_at) {
+  if (txKind(t) === "booked" && b.created_at && !fromOffer) {
     return [own, { icon: Send, tone: "neutral", title: "Request sent", text: "The amount was held from your available balance", at: b.created_at }];
   }
   return [own];
@@ -140,7 +147,6 @@ function PanelBody({ tx, info, mask, onClose, onOpenCampaign, onOpenBooking }: {
       value: <>{info.campaign.name}<IconButton size="xs" icon={ExternalLink} label={`Open ${info.campaign.name}`} onClick={() => onOpenCampaign(info.campaign!)} /></>,
     }] : info.campaignName ? [{ term: "Campaign", value: info.campaignName }] : []),
     ...(info.reason ? [{ term: "Reason", value: info.reason }] : []),
-    ...(info.stillBooked != null ? [{ term: "Still booked", value: mask(fmtUsd(info.stillBooked)) }] : []),
     { term: "Transaction ID", value: <>{tx.id}<IconButton size="xs" icon={Copy} label="Copy transaction ID" onClick={copyId} /></> },
   ];
 
@@ -176,11 +182,11 @@ function PanelBody({ tx, info, mask, onClose, onOpenCampaign, onOpenBooking }: {
         </div>
         {info.breakdown && (
           <div className="flex flex-col gap-3 border-t border-ds-border-subtle p-6">
-            <h3 className="m-0 text-ds-heading-sm">Breakdown</h3>
+            <h3 className="m-0 text-ds-heading-sm">Whole booking</h3>
             <dl className="m-0 flex flex-col gap-3 text-ds-body-md tabular-nums">
               <div className="flex justify-between gap-4"><dt className="text-ds-text-secondary">Booking total</dt><dd className="m-0">{mask(fmtUsd(info.breakdown.total))}</dd></div>
               <div className="flex justify-between gap-4"><dt className="text-ds-text-secondary">{info.breakdown.keptLabel}</dt><dd className="m-0">{mask(fmtSigned(info.breakdown.kept, -1))}</dd></div>
-              <div className="flex justify-between gap-4 text-ds-label-md"><dt>Back to your balance</dt><dd className="m-0">{mask(fmtUsd(info.breakdown.back))}</dd></div>
+              <div className="flex justify-between gap-4 text-ds-label-md"><dt>Returned in total</dt><dd className="m-0">{mask(fmtUsd(info.breakdown.back))}</dd></div>
             </dl>
           </div>
         )}

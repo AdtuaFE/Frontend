@@ -1,7 +1,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import {
   House, Compass, Megaphone, MonitorCheck, Store, FileCheck,
-  Search, Settings, Bell, PanelLeftOpen, PanelLeftClose, ChevronDown, X,
+  Search, Settings, Bell, PanelLeftOpen, PanelLeftClose, ChevronDown, X, Wallet,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useLocation, useNavigate } from "react-router-dom";
@@ -14,7 +14,7 @@ import { useBilling } from "@/lib/billing";
 import { userRoles } from "@/lib/roles";
 import logo from "@/assets/adtua-logo.svg";
 
-export type NavKey = "home" | "browse" | "spaces" | "campaigns" | "marketplace" | "bookings" | "settings";
+export type NavKey = "home" | "browse" | "spaces" | "campaigns" | "marketplace" | "bookings" | "wallet" | "settings";
 
 type Props = {
   children: ReactNode;
@@ -40,6 +40,7 @@ const HOME_ITEM: NavItem = { key: "home", label: "Dashboard", icon: House, to: "
 const TAIL_ITEMS: NavItem[] = [
   { key: "bookings", label: "Bookings", icon: FileCheck, to: "/bookings" },
 ];
+const WALLET_ITEM: NavItem = { key: "wallet", label: "Wallet", icon: Wallet, to: "/wallet" };
 
 function UserAvatar({ initials }: { initials: string }) {
   return (
@@ -169,13 +170,14 @@ export function AppLayout({
               {renderItem(HOME_ITEM)}
               {isDual ? (
                 <>
-                  {renderGroup("advertiser", "Advertiser", ADVERTISER_ITEMS)}
+                  {renderGroup("advertiser", "Advertiser", [...ADVERTISER_ITEMS, WALLET_ITEM])}
                   {renderGroup("broadcaster", "Broadcaster", BROADCASTER_ITEMS)}
                 </>
               ) : (
                 (isBroadcaster ? BROADCASTER_ITEMS : ADVERTISER_ITEMS).map(i => renderItem(i))
               )}
               {TAIL_ITEMS.map(i => renderItem(i))}
+              {isAdvertiser && !isDual && renderItem(WALLET_ITEM)}
             </nav>
           </div>
 
